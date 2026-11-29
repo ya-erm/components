@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
 import { currentUserId } from "@/lib/session";
 import { readCatalog } from "@/lib/components-repo";
 import { ComponentForm } from "@/components/ComponentForm";
+import { ComponentModal } from "@/components/ComponentModal";
 
 export function componentBackHref(value?: string | string[]) {
   const href = Array.isArray(value) ? value[0] : value;
@@ -10,7 +13,7 @@ export function componentBackHref(value?: string | string[]) {
     : "/components";
 }
 
-export async function ComponentPageContent({ id, modal = false, backHref = "/components" }: { id: string; modal?: boolean; backHref?: string }) {
+const loadComponentPage = cache(async (id: string) => {
   const ownerId = await currentUserId();
   if (!ownerId) redirect("/login");
 
@@ -18,14 +21,37 @@ export async function ComponentPageContent({ id, modal = false, backHref = "/com
   const item = items.find((value) => value.id === id);
   if (!item) notFound();
 
-  return (
+  const title = item.data.name || "Компонент";
+  return {
+    item,
+    title,
+    tabTitle: `${title} — Мои компоненты`,
+    logistics: { orders, shipments, projects },
+  };
+});
+
+export async function componentPageMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { tabTitle } = await loadComponentPage((await params).id);
+  return { title: tabTitle };
+}
+
+export async function ComponentPageContent({ id, modal = false, backHref = "/components" }: { id: string; modal?: boolean; backHref?: string }) {
+  const { item, title, tabTitle, logistics } = await loadComponentPage(id);
+
+  const form = (
     <ComponentForm
       id={item.id}
       initial={item.data}
-      initialLogistics={{ orders, shipments, projects }}
-      title={item.data.name || "Компонент"}
+      initialLogistics={logistics}
+      title={title}
       backHref={backHref}
       modal={modal}
     />
   );
+
+  return modal ? <ComponentModal tabTitle={tabTitle}>{form}</ComponentModal> : form;
 }

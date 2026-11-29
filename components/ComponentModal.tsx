@@ -6,11 +6,22 @@ import { ChevronLeftIcon } from "@/components/ui/Field";
 
 export function ComponentModal({
   children,
+  tabTitle,
 }: {
   children: ReactNode;
+  tabTitle?: string;
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!tabTitle) return;
+    const previousTitle = document.title;
+    document.title = tabTitle;
+    return () => {
+      if (document.title === tabTitle) document.title = previousTitle;
+    };
+  }, [tabTitle]);
 
   useEffect(() => {
     const background = document.querySelector<HTMLElement>("[data-projects-background], [data-components-background]");

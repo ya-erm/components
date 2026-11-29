@@ -1,5 +1,4 @@
 import { ComponentPageContent, componentBackHref } from "@/components/ComponentPageContent";
-import { ComponentModal } from "@/components/ComponentModal";
 
 export default async function InterceptedComponentPage({
   params,
@@ -9,9 +8,5 @@ export default async function InterceptedComponentPage({
   searchParams: Promise<{ returnTo?: string | string[] }>;
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  return (
-    <ComponentModal>
-      <ComponentPageContent id={id} backHref={componentBackHref(query.returnTo)} modal />
-    </ComponentModal>
-  );
+  return <ComponentPageContent id={id} backHref={componentBackHref(query.returnTo)} modal />;
 }
