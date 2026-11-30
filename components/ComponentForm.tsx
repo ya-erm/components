@@ -30,7 +30,9 @@ import {
   logisticsPatch,
 } from "@/components/ComponentLedgerEditor";
 import { Spinner } from "@/components/ui/states";
-import { componentReturnTarget, saveComponentInBackground, updateSavedComponent, notifyComponentSaved } from "@/lib/component-list-state";
+import { componentReturnTarget, saveComponentEdits, saveComponentInBackground, notifyComponentSaved } from "@/lib/component-list-state";
+import { sameImages, saveComponentImages } from "@/lib/component-images";
+import { useComponentLeaveWarning } from "@/components/useComponentLeaveWarning";
 
 const FORM_ID = "component-form";
 
@@ -126,6 +128,8 @@ export function ComponentForm({
 
   const [name, setName] = useState(initial?.name ?? "");
   const [images, setImages] = useState<string[]>(initial?.images ?? []);
+  const [savedImages, setSavedImages] = useState(initial?.images ?? []);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [attachments, setAttachments] = useState(initial?.attachments ?? []);
   const [savedAttachments, setSavedAttachments] = useState(initial?.attachments ?? []);
   const [uploadingFiles, setUploadingFiles] = useState(false);
@@ -153,7 +157,7 @@ export function ComponentForm({
         data: toComponentPayload({
           attachments: savedAttachments,
           name: initial?.name ?? "",
-          images: initial?.images ?? [],
+          images: savedImages,
           inventory: initial?.inventory ?? [],
           purchases: initial?.purchases ?? [],
           usages: initial?.usages ?? [],
@@ -166,7 +170,7 @@ export function ComponentForm({
         }),
         logistics: { orders: [], shipments: [] },
       }),
-    [initial, savedAttachments],
+    [initial, savedAttachments, savedImages],
   );
   const candidate = {
     data: toComponentPayload({
@@ -184,6 +188,22 @@ export function ComponentForm({
   };
   const currentSnapshot = toSnapshot(candidate);
   const hasChanges = currentSnapshot !== initialSnapshot;
+  const autosavesImages = Boolean(id && !onSaveDraft);
+  const uploadingMedia = uploadingFiles || uploadingImages;
+  const { allowLeaving, confirmLeaving } = useComponentLeaveWarning(
+    onSaveDraft ? null
+      : hasChanges ? "Есть несохранённые изменения. Уйти со страницы?"
+      : uploadingMedia ? "Фотографии или файлы ещё сохраняются. Уйти со страницы?"
+      : null,
+  );
+
+  async function persistImages(next: string[]) {
+    if (!id) return;
+    const item = await saveComponentImages(id, savedImages, next);
+    setImages(item.data.images);
+    setSavedImages(item.data.images);
+    notifyComponentSaved(item);
+  }
 
   // Сохраняем также незавершённый ввод, до валидации кнопкой «Сохранить».
   const draftSnapshot = onDraftChange
@@ -227,7 +247,7 @@ export function ComponentForm({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if ((!hasChanges && !onSaveDraft) || saving || uploadingFiles || saveStarted.current) return;
+    if ((!hasChanges && !onSaveDraft) || saving || uploadingMedia || saveStarted.current) return;
     setErrors({});
     setFormError(null);
 
@@ -249,39 +269,40 @@ export function ComponentForm({
       return;
     }
 
-    if (modal && id && !onSaveDraft) {
-      saveStarted.current = true;
-      saveComponentInBackground(id, parsed.data);
-      router.back();
-      return;
-    }
-
     setSaving(true);
     try {
       if (onSaveDraft) {
         await onSaveDraft(parsed.data);
         return;
       }
-      const res = await fetch(
-        isEdit ? `/api/components/${id}` : "/api/components",
-        {
-          method: isEdit ? "PUT" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(parsed.data),
-        },
-      );
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setFormError(data.error ?? "Не удалось сохранить");
+      if (autosavesImages && !sameImages(images, savedImages)) await persistImages(images);
+      if (modal && id) {
+        saveStarted.current = true;
+        saveComponentInBackground(id, parsed.data);
+        allowLeaving();
+        router.back();
         return;
       }
-      const saved = await res.json();
-      updateSavedComponent(saved);
+      if (id) {
+        notifyComponentSaved(await saveComponentEdits(id, parsed.data));
+      } else {
+        const res = await fetch("/api/components", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(parsed.data),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error ?? "Не удалось сохранить");
+        }
+        notifyComponentSaved(await res.json());
+      }
+      allowLeaving();
       router.push(returnTarget.href, { scroll: returnTarget.scroll });
       router.refresh();
     } catch (error) {
       setFormError(
-        onSaveDraft && error instanceof Error
+        error instanceof Error
           ? error.message
           : "Сетевая ошибка. Попробуйте ещё раз.",
       );
@@ -304,14 +325,22 @@ export function ComponentForm({
               ‹ К импорту
             </button>
           ) : (
-            modal ? <CloseComponentModal /> : <BackLink href={returnTarget.href} scroll={returnTarget.scroll} />
+            modal ? <CloseComponentModal /> : (
+              <BackLink
+                href={returnTarget.href}
+                scroll={returnTarget.scroll}
+                onNavigate={(event) => {
+                  if (!confirmLeaving()) event.preventDefault();
+                }}
+              />
+            )
           )
         }
         right={
           <button
             type="submit"
             form={FORM_ID}
-            disabled={saving || uploadingFiles || (!hasChanges && !onSaveDraft)}
+            disabled={saving || uploadingMedia || (!hasChanges && !onSaveDraft)}
             className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-[var(--color-accent)] transition active:opacity-70 disabled:opacity-40"
           >
             {saving ? <Spinner className="size-4" /> : "Готово"}
@@ -338,7 +367,13 @@ export function ComponentForm({
                 {images.length} шт
               </span>
             </p>
-            <ImageUploader value={images} onChange={setImages} />
+            <ImageUploader
+              value={images}
+              onChange={setImages}
+              onPersist={autosavesImages ? persistImages : undefined}
+              onUploadingChange={setUploadingImages}
+              disabled={saving}
+            />
             {errors.images ? (
               <p className="mt-1.5 text-sm text-red-400">{errors.images}</p>
             ) : null}
@@ -454,7 +489,7 @@ export function ComponentForm({
           <div>
             <Button
               type="submit"
-              disabled={saving || uploadingFiles || (!hasChanges && !onSaveDraft)}
+              disabled={saving || uploadingMedia || (!hasChanges && !onSaveDraft)}
               className="w-full"
             >
               {saving ? (
@@ -472,7 +507,13 @@ export function ComponentForm({
 
         {isEdit && id ? (
           <div className="mt-5">
-            <DeleteComponentButton id={id} backHref={backHref} modal={modal} />
+            <DeleteComponentButton
+              id={id}
+              backHref={backHref}
+              modal={modal}
+              onDeleted={allowLeaving}
+              disabled={saving || uploadingMedia}
+            />
           </div>
         ) : null}
       </div>

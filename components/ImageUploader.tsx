@@ -10,11 +10,15 @@ const ACCEPT = "image/jpeg,image/png,image/webp,image/gif,image/avif";
 export function ImageUploader({
   value,
   onChange,
+  onPersist,
   onUploadingChange,
+  disabled = false,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
+  onPersist?: (next: string[]) => Promise<void>;
   onUploadingChange?: (uploading: boolean) => void;
+  disabled?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -22,7 +26,9 @@ export function ImageUploader({
   const viewerScrollerRef = useRef<HTMLDivElement>(null);
   const viewerThumbsRef = useRef<HTMLDivElement>(null);
   const [uploading, setUploading] = useState(false);
+  const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [retrySave, setRetrySave] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -149,7 +155,7 @@ export function ImageUploader({
 
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [value, uploading]);
+  }, [value, uploading, disabled, onPersist]);
 
   useEffect(() => {
     if (viewerIndex == null) return;
@@ -164,10 +170,36 @@ export function ImageUploader({
     requestAnimationFrame(() => scrollViewerToIndex(viewerIndex, "auto"));
   }, [viewerIndex]);
 
-  async function handleFiles(files: File[]) {
-    if (uploading || files.length === 0) return;
+  async function runImageAction(action: () => void | Promise<void>) {
+    if (disabled || busy.current) return;
+    busy.current = true;
+    setUploading(true);
+    onUploadingChange?.(true);
     setError(null);
+    try {
+      await action();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Не удалось сохранить фотографии.");
+    } finally {
+      busy.current = false;
+      setUploading(false);
+      onUploadingChange?.(false);
+    }
+  }
 
+  async function changeImages(next: string[]) {
+    onChange(next);
+    try {
+      await onPersist?.(next);
+      setRetrySave(false);
+    } catch (error) {
+      setRetrySave(true);
+      throw error;
+    }
+  }
+
+  async function handleFiles(files: File[]) {
+    if (disabled || busy.current || files.length === 0) return;
     if (value.length + files.length > MAX_IMAGES) {
       setError(`Максимум ${MAX_IMAGES} изображений`);
       return;
@@ -179,34 +211,34 @@ export function ImageUploader({
       }
     }
 
-    setUploading(true);
-    onUploadingChange?.(true);
-    try {
-      // Льём по одному файлу — на Vercel тело запроса ограничено ~4.5 МБ.
+    await runImageAction(async () => {
       const uploaded: string[] = [];
-      for (const f of files) {
-        const form = new FormData();
-        form.append("files", f);
-        const res = await fetch("/api/upload", { method: "POST", body: form });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error ?? "Ошибка загрузки");
+      let uploadError: unknown;
+      try {
+        // Отправляем по одному файлу из-за лимита размера запроса Vercel.
+        for (const file of files) {
+          const form = new FormData();
+          form.append("files", file);
+          const response = await fetch("/api/upload", { method: "POST", body: form });
+          if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            throw new Error(result.error ?? "Ошибка загрузки");
+          }
+          const result: { urls: string[] } = await response.json();
+          uploaded.push(...result.urls);
         }
-        const data: { urls: string[] } = await res.json();
-        uploaded.push(...data.urls);
+      } catch (error) {
+        uploadError = error;
       }
-      onChange([...value, ...uploaded]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Ошибка загрузки");
-    } finally {
-      setUploading(false);
-      onUploadingChange?.(false);
-      if (inputRef.current) inputRef.current.value = "";
-    }
+      if (uploaded.length) await changeImages([...value, ...uploaded]);
+      if (uploadError) throw uploadError;
+    });
+    if (inputRef.current) inputRef.current.value = "";
   }
 
   function remove(i: number) {
-    onChange(value.filter((_, idx) => idx !== i));
+    if (disabled || busy.current) return;
+    void runImageAction(() => changeImages(value.filter((_, idx) => idx !== i)));
     setDeleteIndex(null);
     setOptionsOpen(false);
     shouldSyncViewerScroll.current = true;
@@ -220,28 +252,28 @@ export function ImageUploader({
 
   function move(i: number, dir: -1 | 1) {
     const j = i + dir;
-    if (j < 0 || j >= value.length) return;
+    if (disabled || busy.current || j < 0 || j >= value.length) return;
     const next = [...value];
     [next[i], next[j]] = [next[j], next[i]];
-    onChange(next);
+    void runImageAction(() => changeImages(next));
     shouldSyncViewerScroll.current = true;
     setViewerIndex(j);
     setOptionsOpen(false);
   }
 
   function makeMain(i: number) {
-    if (i === 0) return;
+    if (disabled || busy.current || i === 0) return;
     const next = [...value];
     const [picked] = next.splice(i, 1);
     next.unshift(picked);
-    onChange(next);
+    void runImageAction(() => changeImages(next));
     shouldSyncViewerScroll.current = true;
     setViewerIndex(0);
     setOptionsOpen(false);
   }
 
   function openInput() {
-    if (!uploading && canAdd) inputRef.current?.click();
+    if (!disabled && !uploading && canAdd) inputRef.current?.click();
   }
 
   function openViewer(i: number) {
@@ -411,6 +443,22 @@ export function ImageUploader({
     }
   }
 
+  const imageError = error ? (
+    <div role="alert" className="flex flex-wrap items-baseline gap-x-2 text-sm text-red-400">
+      <span>{error}</span>
+      {retrySave ? (
+        <button
+          type="button"
+          disabled={disabled || uploading}
+          onClick={() => void runImageAction(() => changeImages(value))}
+          className="font-medium underline"
+        >
+          Повторить сохранение фото
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <div className="flex flex-col gap-2">
       <input
@@ -419,6 +467,7 @@ export function ImageUploader({
         accept={ACCEPT}
         multiple
         hidden
+        disabled={disabled || uploading}
         onChange={(e) => handleFiles(Array.from(e.target.files ?? []))}
       />
 
@@ -451,7 +500,7 @@ export function ImageUploader({
               <button
                 type="button"
                 onClick={openInput}
-                disabled={uploading || !canAdd}
+                disabled={disabled || uploading || !canAdd}
                 aria-label="Добавить фото"
                 className="flex h-full w-full items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-surface-2)] text-[var(--color-muted)] transition hover:text-[var(--color-fg)] disabled:opacity-50"
               >
@@ -484,7 +533,7 @@ export function ImageUploader({
         ) : null}
       </div>
 
-      {error ? <p className="text-sm text-red-400">{error}</p> : null}
+      {!viewerOpen ? imageError : null}
 
       {deleteIndex != null ? (
         <div
@@ -507,6 +556,7 @@ export function ImageUploader({
               <button
                 type="button"
                 onClick={() => remove(deleteIndex)}
+                disabled={disabled || uploading}
                 className="inline-flex items-center justify-center rounded-xl bg-red-600 px-4 py-2.5 text-sm font-medium text-white"
               >
                 Удалить
@@ -576,6 +626,7 @@ export function ImageUploader({
                 {viewerIndex !== 0 ? (
                   <MenuButton
                     icon={<StarIcon className="size-4" />}
+                    disabled={disabled || uploading}
                     onClick={() => makeMain(viewerIndex!)}
                   >
                     Сделать основным
@@ -584,6 +635,7 @@ export function ImageUploader({
                 {canGoPrev ? (
                   <MenuButton
                     icon={<ArrowLeftIcon className="size-4" />}
+                    disabled={disabled || uploading}
                     onClick={() => move(viewerIndex!, -1)}
                   >
                     Переместить влево
@@ -592,6 +644,7 @@ export function ImageUploader({
                 {canGoNext ? (
                   <MenuButton
                     icon={<ArrowRightIcon className="size-4" />}
+                    disabled={disabled || uploading}
                     onClick={() => move(viewerIndex!, 1)}
                   >
                     Переместить вправо
@@ -606,6 +659,7 @@ export function ImageUploader({
                 <MenuButton
                   icon={<TrashIcon className="size-4" />}
                   danger
+                  disabled={disabled || uploading}
                   onClick={() => requestDelete(viewerIndex!)}
                 >
                   Удалить
@@ -643,6 +697,7 @@ export function ImageUploader({
 
           </div>
 
+          {imageError ? <div className="px-4">{imageError}</div> : null}
           <div className="z-20 flex shrink-0 items-center justify-center gap-3 px-4 pt-2">
             <button
               type="button"

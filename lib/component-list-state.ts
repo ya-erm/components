@@ -27,20 +27,28 @@ export function notifyComponentSaved(item: ComponentDTO) {
   emitListUpdate({ type: "saved", id: item.id, item });
 }
 
+export async function saveComponentEdits(id: string, payload: ComponentSavePayload): Promise<ComponentDTO> {
+  const { images, type, note, url, ...fields } = payload.data;
+  const response = await fetch(`/api/components/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      logistics: payload.logistics,
+      data: { ...fields, type: type ?? "", note: note ?? "", url: url ?? "" },
+    }),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error ?? "Не удалось сохранить компонент");
+  }
+  return response.json();
+}
+
 export function saveComponentInBackground(id: string, payload: ComponentSavePayload) {
   emitListUpdate({ type: "saving", id, data: payload.data });
   void (async () => {
     try {
-      const response = await fetch(`/api/components/${encodeURIComponent(id)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.error ?? "Не удалось сохранить компонент");
-      }
-      const item: ComponentDTO = await response.json();
+      const item = await saveComponentEdits(id, payload);
       updateSavedComponent(item);
       emitListUpdate({ type: "saved", id, item });
     } catch (error) {

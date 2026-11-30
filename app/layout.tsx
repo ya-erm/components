@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { ComponentTitleNavigation } from "@/components/ComponentTabTitle";
+import { ComponentLeaveHistory } from "@/components/useComponentLeaveWarning";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -32,6 +33,7 @@ export default function RootLayout({
     <html lang="ru">
       <body>
         <ComponentTitleNavigation />
+        <ComponentLeaveHistory />
         {children}
         {modal}
       </body>

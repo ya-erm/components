@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { type LinkProps } from "next/link";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronLeftIcon } from "@/components/ui/Field";
 
@@ -76,17 +76,20 @@ export function BackLink({
   label = "Назад",
   scroll,
   prefetch,
+  onNavigate,
 }: {
   href: string;
   label?: string;
   scroll?: boolean;
   prefetch?: boolean;
+  onNavigate?: LinkProps["onNavigate"];
 }) {
   return (
     <Link
       href={href}
       scroll={scroll}
       prefetch={prefetch}
+      onNavigate={onNavigate}
       className="-ml-1 inline-flex items-center gap-0.5 rounded-lg py-1 pr-2 pl-1 text-[var(--color-accent)] transition active:opacity-70"
     >
       <ChevronLeftIcon className="size-5 shrink-0" />
