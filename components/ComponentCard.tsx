@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import type { ComponentDTO } from "@/lib/components-repo";
 import { mainImage } from "@/lib/schema";
 import { InventorySummary } from "@/components/InventorySummary";
@@ -137,14 +137,15 @@ export function ComponentCard({
         {content}
       </button>
     ) : (
-    <Link
+    <ComponentDetailsLink
       href={`/components/${item.id}`}
+      name={item.data.name}
       target={newTab ? "_blank" : undefined}
       rel={newTab ? "noopener noreferrer" : undefined}
       className={className}
     >
       {content}
-    </Link>
+    </ComponentDetailsLink>
   );
   // The preview button is a sibling of the card link/selection button.
   return <div className="relative isolate min-w-0">{card}<ModelBadge files={item.data.attachments} compact={compact} name={item.data.name} /></div>;

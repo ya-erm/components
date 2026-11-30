@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { currentUserId } from "@/lib/session";
 import { readCatalog } from "@/lib/components-repo";
+import { componentTabTitle } from "@/lib/component-tab-title";
 import { ComponentForm } from "@/components/ComponentForm";
 import { ComponentModal } from "@/components/ComponentModal";
 
@@ -25,7 +26,7 @@ const loadComponentPage = cache(async (id: string) => {
   return {
     item,
     title,
-    tabTitle: `${title} — Мои компоненты`,
+    tabTitle: componentTabTitle(title),
     logistics: { orders, shipments, projects },
   };
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { ComponentDTO } from "@/lib/components-repo";
@@ -397,12 +397,13 @@ export function ProjectComponents({
                 <div className="flex items-center gap-1 rounded-lg border border-[var(--color-border)] py-1 pr-3">
                   {handle}
                   <Thumbnail item={item} />
-                  <Link
+                  <ComponentDetailsLink
                     href={`/components/${encodeURIComponent(item.id)}?returnTo=${encodeURIComponent(`/projects/${encodeURIComponent(project.id)}`)}`}
+                    name={item.data.name}
                     className="min-w-0 flex-1 break-words text-sm text-[var(--color-accent)]"
                   >
                     {item.data.name}
-                  </Link>
+                  </ComponentDetailsLink>
                   <span className="shrink-0 text-sm tabular-nums">
                     {used.unknown
                       ? used.quantity

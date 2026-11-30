@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import {
   useCallback,
   useEffect,
@@ -926,9 +926,9 @@ function TableListRow({
       {content}
     </button>
   ) : (
-    <Link href={`/components/${item.id}`} className={className}>
+    <ComponentDetailsLink href={`/components/${item.id}`} name={item.data.name} className={className}>
       {content}
-    </Link>
+    </ComponentDetailsLink>
   );
 }
 

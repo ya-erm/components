@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ComponentData, Project } from "@/lib/schema";
@@ -192,8 +193,9 @@ export function ProjectList({ initial }: { initial: ProjectListEntry[] }) {
             <ul className="flex flex-col gap-2">
               {project.components.map((component) => (
                 <li key={component.id}>
-                  <Link
+                  <ComponentDetailsLink
                     href={`/components/${encodeURIComponent(component.id)}?returnTo=${encodeURIComponent("/projects")}`}
+                    name={component.name}
                     className="flex items-center gap-2 text-sm"
                   >
                     {component.image ? (
@@ -216,7 +218,7 @@ export function ProjectList({ initial }: { initial: ProjectListEntry[] }) {
                         : component.quantity}{" "}
                       шт.
                     </span>
-                  </Link>
+                  </ComponentDetailsLink>
                 </li>
               ))}
             </ul>

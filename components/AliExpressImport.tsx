@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import { useRouter } from "next/navigation";
 import type {
   AliAnalysis,
@@ -671,12 +671,13 @@ export function AliExpressImport({ ownerId }: { ownerId: string }) {
               ).values(),
             ].map((change) => (
               <li key={change.componentId}>
-                <Link
+                <ComponentDetailsLink
                   className="text-[var(--color-accent)] underline"
                   href={`/components/${change.componentId}`}
+                  name={change.name}
                 >
                   {change.name}
-                </Link>
+                </ComponentDetailsLink>
               </li>
             ))}
           </ul>

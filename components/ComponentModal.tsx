@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { useComponentTabTitle } from "@/components/ComponentTabTitle";
 import { ChevronLeftIcon } from "@/components/ui/Field";
 
 export function ComponentModal({
@@ -14,14 +15,7 @@ export function ComponentModal({
   const router = useRouter();
   const dialog = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!tabTitle) return;
-    const previousTitle = document.title;
-    document.title = tabTitle;
-    return () => {
-      if (document.title === tabTitle) document.title = previousTitle;
-    };
-  }, [tabTitle]);
+  useComponentTabTitle(tabTitle);
 
   useEffect(() => {
     const background = document.querySelector<HTMLElement>("[data-projects-background], [data-components-background]");
