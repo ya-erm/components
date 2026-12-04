@@ -19,8 +19,8 @@ function harness(download = async (_signal: AbortSignal, _onProgress: (received:
 test("only supported model filenames enable preview; URL contains no file URL or credentials", () => {
   for (const name of ["a.STEP", "a.stp"]) assert.equal(webcadFormat(name), "step");
   assert.equal(webcadFormat("a.STL"), "stl");
-  assert.equal(webcadFormat("a.WEBCAD.JSON"), "webcad");
-  for (const name of ["a.json", "a.pdf", "a.step.zip", "a.png", "a.webcad.json.bak"]) assert.equal(webcadFormat(name), null);
+  for (const name of ["a.webcad", "a.WEBCAD", "a.WEBCAD.JSON"]) assert.equal(webcadFormat(name), "webcad");
+  for (const name of ["a.json", "a.pdf", "a.step.zip", "a.png", "a.webcad.zip", "a.webcad.json.bak"]) assert.equal(webcadFormat(name), null);
   const url = new URL(webcadEmbedUrl("https://ya-components.vercel.app", "channel"));
   assert.equal(url.origin, WEBCAD_ORIGIN);
   assert.equal(url.search, "");

@@ -23,7 +23,7 @@ export type PreviewState = {
 };
 
 export function webcadFormat(name: string): WebcadFormat | null {
-  if (/\.webcad\.json$/i.test(name)) return "webcad";
+  if (/\.webcad(?:\.json)?$/i.test(name)) return "webcad";
   if (/\.(step|stp)$/i.test(name)) return "step";
   return /\.stl$/i.test(name) ? "stl" : null;
 }

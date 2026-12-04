@@ -59,7 +59,7 @@ test("failed deletion stays failed; missing local-only file does not PATCH the c
 });
 
 test("model cube badge uses supported attachments, never arbitrary JSON or photos", () => {
-  for (const name of ["a.STEP", "a.stp", "a.stl", "a.webcad.json"])
+  for (const name of ["a.STEP", "a.stp", "a.stl", "a.webcad", "a.webcad.json"])
     assert.ok(renderToStaticMarkup(createElement(ModelBadge, { files: [file("a", name)] })).includes("Есть 3D-модель"));
   for (const name of ["a.json", "a.pdf", "a.png", "a.step.zip"])
     assert.equal(renderToStaticMarkup(createElement(ModelBadge, { files: [file("a", name)] })), "");

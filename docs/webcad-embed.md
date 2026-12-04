@@ -2,7 +2,7 @@
 
 Репозиторий CAD: `~/Code/cad`, production: https://cad.ya-erm.ru (GitHub Pages).
 Добавить и задеплоить первый этап интеграции: просмотр STEP/STP, STL и
-`.webcad.json` во встроенном iframe. Родительская сторона реализуется в
+проектов WebCAD (`.webcad` и `.webcad.json`) во встроенном iframe. Родительская сторона реализуется в
 `~/Code/components`; контракт ниже — WebCAD Embed Protocol v1.
 
 ## URL и доверенные отправители
@@ -40,7 +40,7 @@ parentOrigin, data.version === 1, data.channel === channel; валидирова
   requestId: string, // UUID одной попытки загрузки
   file: {
     name: string,
-    format: "step" | "stl" | "webcad", // .stp также step
+    format: "step" | "stl" | "webcad", // .stp также step; .webcad и .webcad.json используют webcad
     size: number, // 1..20971520 байт
     buffer: ArrayBuffer // byteLength === size
   }
@@ -110,7 +110,7 @@ channel и requestId как для loaded/error. Неизвестные этап
 
 1. Добавить тесты сообщений: неправильный origin/source/channel/version, неверный
    формат, размер/byteLength, повтор requestId и повреждённые файлы.
-2. Проверить настоящие STEP, бинарный/ASCII STL и `.webcad.json` (в том числе сборку).
+2. Проверить настоящие STEP, бинарный/ASCII STL и проекты `.webcad` и `.webcad.json` (в том числе сборку).
    Loaded отправляется после отображения, не сразу после JSON.parse.
 3. Проверить, что обычный CAD и документы в IndexedDB не затронуты просмотром.
 4. Типы, тесты, build, повышение версии и справка RU/EN — по AGENTS.md WebCAD.
