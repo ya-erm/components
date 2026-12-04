@@ -12,11 +12,12 @@ import { Button } from "./ui/Button";
 import { disclosureHeadingClass, Input, Label } from "./ui/Field";
 import { AttachmentSectionHeader, attachmentSectionClass } from "./AttachmentSectionHeader";
 import { WebcadModelViewer } from "./WebcadPreview";
-import { AttachmentDownload, attachmentActionClass } from "./AttachmentDownload";
+import { DownloadIcon, attachmentActionClass } from "./AttachmentDownload";
 
 const bytesPerKilobyte = 1024;
 const bytesPerMegabyte = bytesPerKilobyte ** 2;
 const filenameClass = "max-w-full break-words text-left text-[var(--color-accent)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]";
+const actionItemClass = "flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm hover:bg-[var(--color-surface-2)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] disabled:opacity-50";
 
 function formatAttachmentSize(bytes: number) {
   if (bytes > bytesPerMegabyte) {
@@ -24,6 +25,83 @@ function formatAttachmentSize(bytes: number) {
     return `${megabytes.toFixed(1)}\u00a0МБ`;
   }
   return `${Math.ceil(bytes / bytesPerKilobyte)}\u00a0КБ`;
+}
+
+function AttachmentActionsMenu({ file, busy, onRename, onRemove }: {
+  file: Attachment;
+  busy: boolean;
+  onRename: () => void;
+  onRemove: () => void;
+}) {
+  const [placement, setPlacement] = useState<"above" | "below">();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const download = useRef<HTMLAnchorElement>(null);
+  const menuId = useId();
+  const open = placement !== undefined;
+
+  useEffect(() => {
+    if (!open) return;
+    download.current?.focus({ preventScroll: true });
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setPlacement(undefined);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [open]);
+
+  function close() {
+    setPlacement(undefined);
+    trigger.current?.focus({ preventScroll: true });
+  }
+
+  return (
+    <div ref={root} className="relative shrink-0" onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPlacement(undefined);
+    }} onKeyDown={(event) => {
+      if (!open || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }}>
+      <button ref={trigger} type="button" className={attachmentActionClass}
+        aria-label={`Действия с файлом: ${file.name}`} title="Действия с файлом" aria-expanded={open} aria-controls={open ? menuId : undefined}
+        onClick={(event) => {
+          if (open) {
+            close();
+            return;
+          }
+          const { top, bottom } = event.currentTarget.getBoundingClientRect();
+          const availableBelow = document.documentElement.clientHeight - bottom;
+          setPlacement(availableBelow < 144 && top > availableBelow ? "above" : "below");
+        }}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-[18px]">
+          <path d="M10 3h4v4h-4zM10 10h4v4h-4zM10 17h4v4h-4z" />
+        </svg>
+      </button>
+      {open ? (
+        <div id={menuId} role="group" aria-label={`Действия с файлом: ${file.name}`}
+          className={`absolute right-0 z-30 w-44 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-lg ${placement === "above" ? "bottom-full mb-1" : "top-full mt-1"}`}>
+          <a ref={download} href={attachmentUrl(file)} className={actionItemClass} onClick={close}>
+            <DownloadIcon className="size-[18px] shrink-0" />
+            Скачать
+          </a>
+          <button type="button" disabled={busy} className={actionItemClass} onClick={() => { close(); onRename(); }}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px] shrink-0">
+              <path d="m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" />
+            </svg>
+            Переименовать
+          </button>
+          <button type="button" disabled={busy} className={`${actionItemClass} text-red-500 hover:text-red-600`} onClick={() => { close(); onRemove(); }}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px] shrink-0">
+              <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
+            </svg>
+            Удалить
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function RenameAttachmentDialog({ file, onRename, onClose }: {
@@ -276,15 +354,15 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
               : <button type="button" onClick={() => setPreviewModelId(file.id)} {...props}>{children}</button>;
           };
           return (
-            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-2 max-[420px]:grid-cols-[auto_minmax(0,1fr)]">
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] py-2 pr-2 pl-1">
               {handle}
-              <div className="min-w-0 flex-1 text-sm">
+              <div className="min-w-0 text-sm">
                 {canPreview
                   ? previewControl(file.name, filenameClass, `Посмотреть: ${file.name}`)
-                  : <a href={attachmentUrl(file)} title={`Скачать ${file.name}`} className={filenameClass}>{file.name}</a>}{" "}
+                  : <span className="break-words">{file.name}</span>}{" "}
                 <span className="ml-1 text-xs text-[var(--color-muted)]">{formatAttachmentSize(file.size)}</span>
               </div>
-              <div className="flex items-center gap-0.5 max-[420px]:col-start-2 max-[420px]:justify-self-end">
+              <div className="flex items-center gap-0.5">
                 {canPreview ? previewControl(
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px]">
                     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
@@ -292,16 +370,7 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
                   attachmentActionClass,
                   `Открыть предпросмотр: ${file.name}`,
                 ) : null}
-                <AttachmentDownload file={file} />
-                <button type="button" className={`${attachmentActionClass} disabled:pointer-events-none disabled:opacity-50`} disabled={uploading}
-                  aria-label={`Переименовать файл ${file.name}`} title="Переименовать файл" onClick={() => setRenaming(file)}>
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px]">
-                    <path d="m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" />
-                  </svg>
-                </button>
-                <Button type="button" variant="ghost" className="size-10 shrink-0 !p-0 !text-red-500 hover:bg-red-500/10 hover:!text-red-600" disabled={uploading} aria-label={`Удалить файл ${file.name}`} title="Удалить файл" onClick={() => void remove(file)}>
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px]"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg>
-                </Button>
+                <AttachmentActionsMenu file={file} busy={uploading} onRename={() => setRenaming(file)} onRemove={() => void remove(file)} />
               </div>
             </div>
           );

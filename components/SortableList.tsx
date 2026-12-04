@@ -145,11 +145,11 @@ function SortableRow({
           aria-label={`Переместить ${label}`}
           aria-roledescription="Перетаскиваемый элемент"
           title="Перетащите или используйте пробел и стрелки"
-          className={`flex ${compact ? "size-9" : "size-11"} shrink-0 touch-none items-center justify-center rounded-lg text-[var(--color-muted)] hover:bg-[var(--color-surface-2)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] disabled:opacity-30 cursor-grab active:cursor-grabbing`}
+          className={`flex ${compact ? "h-10 w-6" : "size-11 hover:bg-[var(--color-surface-2)]"} shrink-0 touch-none items-center justify-center rounded-lg text-[var(--color-muted)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] disabled:opacity-30 cursor-grab active:cursor-grabbing`}
         >
           <svg
             viewBox="0 0 20 20"
-            className="size-5"
+            className={compact ? "size-4" : "size-5"}
             fill="currentColor"
             aria-hidden="true"
           >
