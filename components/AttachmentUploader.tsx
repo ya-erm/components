@@ -354,7 +354,7 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
               : <button type="button" onClick={() => setPreviewModelId(file.id)} {...props}>{children}</button>;
           };
           return (
-            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] py-2 pr-2 pl-1">
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-0.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] py-2 pr-2 pl-1">
               {handle}
               <div className="min-w-0 text-sm">
                 {canPreview
@@ -362,7 +362,7 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
                   : <span className="break-words">{file.name}</span>}{" "}
                 <span className="ml-1 text-xs text-[var(--color-muted)]">{formatAttachmentSize(file.size)}</span>
               </div>
-              <div className="flex items-center gap-0.5">
+              <div className="ml-0.5 flex items-center gap-0.5">
                 {canPreview ? previewControl(
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px]">
                     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
