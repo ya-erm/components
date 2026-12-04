@@ -2,7 +2,7 @@ import type { ComponentDTO } from "./components-repo";
 import type { Attachment } from "./schema";
 
 /** Rebase one file action on the latest server array, never save other form fields. */
-export async function changeAttachment(componentId: string, file: Attachment, action: "remove" | "restore", index = 0, request: typeof fetch = fetch) {
+export async function changeAttachment(componentId: string, file: Attachment, action: "remove" | "restore" | "rename", index = 0, request: typeof fetch = fetch) {
   const url = `/api/components/${encodeURIComponent(componentId)}`;
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = await request(url, { cache: "no-store" });
@@ -10,10 +10,14 @@ export async function changeAttachment(componentId: string, file: Attachment, ac
     const item: ComponentDTO = await current.json();
     const files = item.data.attachments ?? [];
     const previousIndex = files.findIndex((entry) => entry.id === file.id);
+    if (action === "rename" && previousIndex < 0) throw new Error("Файл больше не прикреплён к компоненту.");
     if ((action === "remove" && previousIndex < 0) || (action === "restore" && previousIndex >= 0))
       return { item, changed: false, index };
+    if (action === "rename" && files[previousIndex].name === file.name)
+      return { item, changed: false, index: previousIndex };
     const next = [...files];
     if (action === "remove") next.splice(previousIndex, 1);
+    else if (action === "rename") next[previousIndex] = { ...files[previousIndex], name: file.name };
     else next.splice(Math.min(Math.max(0, index), next.length), 0, file);
     const version = current.headers.get("ETag");
     if (!version) throw new Error("Не удалось проверить версию компонента. Повторите попытку.");
@@ -26,7 +30,7 @@ export async function changeAttachment(componentId: string, file: Attachment, ac
       const error = await saved.json().catch(() => ({}));
       throw new Error(error.error ?? "Не удалось изменить файлы. Повторите попытку.");
     }
-    return { item: await saved.json() as ComponentDTO, changed: true, index: action === "remove" ? previousIndex : index };
+    return { item: await saved.json() as ComponentDTO, changed: true, index: action === "restore" ? index : previousIndex };
   }
   throw new Error("Файлы изменились в другом окне. Повторите попытку.");
 }

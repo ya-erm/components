@@ -163,14 +163,14 @@ function decodeAttachmentName(name: string) {
 }
 
 export async function attachmentDownloadUrl(ownerId: string, id: string, {
-  fallbackName,
+  downloadName,
   previewPdf = false,
-}: { fallbackName?: string; previewPdf?: boolean } = {}) {
+}: { downloadName?: string; previewPdf?: boolean } = {}) {
   const Key = `users/${ownerId}/files/${id}`;
   try {
     const object = await client().send(new HeadObjectCommand({ Bucket: BUCKET, Key }));
     const storedName = decodeAttachmentName(object.Metadata?.filename ?? "").trim();
-    const name = (storedName || fallbackName || (previewPdf ? "file.pdf" : "file")).replace(/[\x00-\x1f\x7f\\/]/g, "_");
+    const name = (downloadName || storedName || (previewPdf ? "file.pdf" : "file")).replace(/[\x00-\x1f\x7f\\/]/g, "_");
     return getSignedUrl(client(), new GetObjectCommand({
       Bucket: BUCKET, Key,
       ResponseContentType: previewPdf ? "application/pdf" : "application/octet-stream",

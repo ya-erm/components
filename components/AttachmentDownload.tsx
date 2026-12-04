@@ -9,8 +9,9 @@ export function DownloadIcon({ className = "size-[18px]" }: { className?: string
   </svg>;
 }
 
-export function AttachmentDownload({ file }: { file: Pick<Attachment, "id" | "name"> }) {
-  return <a href={attachmentUrl(file)} aria-label={`Скачать ${file.name}`} title={`Скачать ${file.name}`}
+export function AttachmentDownload({ file }: { file: Pick<Attachment, "id"> & { name?: string } }) {
+  const label = file.name ? `Скачать ${file.name}` : "Скачать файл";
+  return <a href={attachmentUrl(file)} aria-label={label} title={label}
     className={attachmentActionClass}>
     <DownloadIcon />
   </a>;

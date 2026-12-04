@@ -21,7 +21,7 @@ export default async function FilePreviewPage({ params, searchParams }: {
         <h1 className="truncate text-sm font-semibold" title={file.name}>{file.name}</h1>
         <p className="text-xs text-[var(--color-muted)]">Предпросмотр HTML</p>
       </div>
-      <AttachmentDownload file={file} />
+      <AttachmentDownload file={parsed.success ? file : { id }} />
     </header>
     <HtmlAttachmentPreview key={file.id} file={file} />
   </main>;

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { projectSchema, type Project } from "@/lib/schema";
+import { projectSchema, type Attachment, type Project } from "@/lib/schema";
 import { AppHeader, BackLink } from "@/components/AppHeader";
 import { AttachmentUploader } from "@/components/AttachmentUploader";
 import { ImageUploader } from "@/components/ImageUploader";
@@ -52,6 +52,25 @@ export function ProjectDetails({
     setEditingDescription(false);
     setPreview(false);
     setError(null);
+  }
+
+  async function renameAttachment(file: Attachment) {
+    if (!saved || saving) throw new Error("Дождитесь сохранения проекта.");
+    const expectedAttachments = saved.attachments ?? [];
+    const response = await fetch(`/api/projects/${encodeURIComponent(saved.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        expectedAttachments,
+        attachments: expectedAttachments.map((entry) => entry.id === file.id ? { ...entry, name: file.name } : entry),
+      }),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error ?? "Не удалось переименовать файл.");
+    }
+    const project: Project = await response.json();
+    setSaved({ ...saved, attachments: project.attachments });
   }
 
   async function submit(event: FormEvent) {
@@ -177,6 +196,8 @@ export function ProjectDetails({
             <AttachmentUploader
               key={attachmentDraft}
               value={attachments}
+              savedValue={saved?.attachments}
+              persistRename={renameAttachment}
               onChange={setAttachments}
               onUploadingChange={setUploadingFiles}
               label="Файлы проекта"

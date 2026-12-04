@@ -17,7 +17,7 @@ export async function GET(req: Request, { params }: Params) {
   const query = new URL(req.url).searchParams;
   const filename = attachmentSchema.shape.name.safeParse(query.get("name"));
   const url = await attachmentDownloadUrl(ownerId, id, {
-    fallbackName: filename.success ? filename.data : undefined,
+    downloadName: filename.success ? filename.data : undefined,
     previewPdf: query.get("preview") === "pdf",
   });
   if (!url) return NextResponse.json({ error: "Файл не найден" }, { status: 404 });

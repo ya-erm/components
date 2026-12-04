@@ -101,6 +101,16 @@ assert.equal(fileResponse.status, 307);
 const stored = await fetch(fileResponse.headers.get("location"));
 assert.deepEqual(Buffer.from(await stored.arrayBuffer()), htmlBytes);
 assert.ok(stored.headers.get("content-disposition").includes(encodeURIComponent(html.name)));
+const renamedHtml = { ...html, name: "Сборка и настройка.html" };
+const renamedAttachments = [pdf, renamedHtml];
+assert.equal((await write(projectPath, { attachments: renamedAttachments, expectedAttachments: attachments }, "PATCH")).status, 200);
+assert.deepEqual((await read(projectPath)).project.attachments, renamedAttachments);
+const renamedFile = await request(`/api/files/${html.id}?${new URLSearchParams({ name: renamedHtml.name })}`);
+assert.equal(renamedFile.status, 307);
+const renamedDownload = await fetch(renamedFile.headers.get("location"));
+assert.equal(renamedDownload.status, 200);
+assert.ok(renamedDownload.headers.get("content-disposition").includes(encodeURIComponent(renamedHtml.name)));
+assert.deepEqual(Buffer.from(await renamedDownload.arrayBuffer()), htmlBytes);
 const exported = await read("/api/components/export");
 const reversed = exported.projects.map((entry) => entry.id).reverse();
 assert.equal(
@@ -187,7 +197,7 @@ assert.deepEqual(
   latest.projects.find((entry) => entry.id === project.id).componentOrder,
   ["legacy-led"],
 );
-assert.deepEqual(latest.projects.find((entry) => entry.id === project.id).attachments, attachments);
+assert.deepEqual(latest.projects.find((entry) => entry.id === project.id).attachments, renamedAttachments);
 const backup = latest;
 assert.equal(
   (

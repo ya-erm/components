@@ -3,6 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { changeAttachment, mergeAttachmentDraft, mergeReorderedAttachments, reorderAttachments } from "../lib/attachment-actions";
+import { splitAttachmentName } from "../lib/attachment-links";
 import { ModelBadge } from "../components/ModelBadge";
 import { ComponentCard } from "../components/ComponentCard";
 import { componentDataSchema } from "../lib/schema";
@@ -45,6 +46,36 @@ test("local unsaved uploads are retained when rebasing immediate file actions", 
   assert.deepEqual(mergeAttachmentDraft([a, b, draft], [a, b], [b, c], a.id), [b, c, draft]);
   assert.deepEqual(mergeAttachmentDraft([a, b, draft], [a, b], [a, b], draft.id), [a, b]);
   assert.deepEqual(mergeAttachmentDraft([b, draft], [b], [a, b, c]), [a, b, c, draft]);
+});
+
+test("rename retries on the current attachment array and never recreates a removed file", async () => {
+  let files = [a, b];
+  let patchCount = 0;
+  const updated = { ...a, size: 25 };
+  const renamed = { ...a, name: "Новая модель.step" };
+  const request = (async (_url: unknown, init?: RequestInit) => {
+    if (!init?.method) return Response.json({ data: { attachments: files } }, { headers: { ETag: `"${patchCount}"` } });
+    if (++patchCount === 1) {
+      files = [b, updated, c];
+      return Response.json({}, { status: 409 });
+    }
+    files = JSON.parse(init.body as string).data.attachments;
+    return Response.json({ data: { attachments: files } });
+  }) as typeof fetch;
+
+  await changeAttachment("component", renamed, "rename", 0, request);
+  assert.deepEqual(files, [b, { ...updated, name: renamed.name }, c]);
+  assert.equal((await changeAttachment("component", renamed, "rename", 0, request)).changed, false);
+  files = [b, c];
+  await assert.rejects(changeAttachment("component", renamed, "rename", 0, request), /больше не прикреплён/);
+  assert.equal(patchCount, 2);
+});
+
+test("rename keeps compound WebCAD extensions and handles names without extensions", () => {
+  assert.deepEqual(splitAttachmentName("Модель v2.WEBCAD.JSON"), { base: "Модель v2", suffix: ".WEBCAD.JSON" });
+  assert.deepEqual(splitAttachmentName("a.v2.webcad"), { base: "a.v2", suffix: ".webcad" });
+  assert.deepEqual(splitAttachmentName(".gitignore"), { base: ".gitignore", suffix: "" });
+  assert.deepEqual(splitAttachmentName("README"), { base: "README", suffix: "" });
 });
 
 test("failed deletion stays failed; missing local-only file does not PATCH the catalog", async () => {

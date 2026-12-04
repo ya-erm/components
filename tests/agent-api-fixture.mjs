@@ -156,6 +156,21 @@ assert.ok(!componentHtml.includes("Посмотреть: sources.zip"));
 assert.ok(componentHtml.includes("Есть 3D-модели"));
 assert.ok(componentHtml.includes("Есть PDF-файлы"));
 
+const archiveIndex = attachments.findIndex((file) => file.name === "project.webcad");
+const renamedArchive = { ...attachments[archiveIndex], name: "Корпус v2.webcad" };
+const componentVersion = (await api(path)).headers.get("etag");
+attachments[archiveIndex] = renamedArchive;
+assert.equal((await write(path, { data: { attachments } }, "PATCH", { "If-Match": componentVersion })).status, 200);
+assert.deepEqual((await read(path)).data.attachments, attachments);
+const renamedComponentHtml = await (await session(`/components/${component.id}`)).text();
+assert.ok(renamedComponentHtml.includes(`Посмотреть: ${renamedArchive.name}`));
+const archiveRedirect = await api(`/api/files/${renamedArchive.id}?${new URLSearchParams({ name: renamedArchive.name })}`);
+assert.equal(archiveRedirect.status, 307);
+const archiveDownload = await fetch(archiveRedirect.headers.get("location"));
+assert.equal(archiveDownload.status, 200);
+assert.ok(archiveDownload.headers.get("content-disposition").includes(encodeURIComponent(renamedArchive.name)));
+assert.deepEqual(Buffer.from(await archiveDownload.arrayBuffer()), fileBytes);
+
 const pdf = attachments[0];
 const pdfPath = `/api/files/${pdf.id}`;
 const query = new URLSearchParams({ name: pdf.name });

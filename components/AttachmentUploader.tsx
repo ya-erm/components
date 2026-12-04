@@ -1,15 +1,15 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { type Attachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_SIZE } from "@/lib/schema";
 import type { ComponentDTO } from "@/lib/components-repo";
 import { changeAttachment, mergeAttachmentDraft, mergeReorderedAttachments, reorderAttachments } from "@/lib/attachment-actions";
-import { attachmentUrl, isHtmlAttachment, isPdfAttachment } from "@/lib/attachment-links";
+import { attachmentUrl, isHtmlAttachment, isPdfAttachment, splitAttachmentName } from "@/lib/attachment-links";
 import { webcadFormat } from "@/lib/webcad-preview";
 import { SortableList } from "./SortableList";
 import { Button } from "./ui/Button";
-import { disclosureHeadingClass } from "./ui/Field";
+import { disclosureHeadingClass, Input, Label } from "./ui/Field";
 import { AttachmentSectionHeader, attachmentSectionClass } from "./AttachmentSectionHeader";
 import { WebcadModelViewer } from "./WebcadPreview";
 import { AttachmentDownload, attachmentActionClass } from "./AttachmentDownload";
@@ -26,11 +26,79 @@ function formatAttachmentSize(bytes: number) {
   return `${Math.ceil(bytes / bytesPerKilobyte)}\u00a0КБ`;
 }
 
-export function AttachmentUploader({ value, savedValue = [], componentId, onPersisted, onChange, onUploadingChange, label = "Файлы компонента" }: {
+function RenameAttachmentDialog({ file, onRename, onClose }: {
+  file: Attachment;
+  onRename: (file: Attachment) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { base, suffix } = splitAttachmentName(file.name);
+  const [name, setName] = useState(base);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const inputId = useId();
+  const errorId = useId();
+  const editedBase = name.trim();
+
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    input.current?.select();
+    return () => element.close();
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (saving || !editedBase || editedBase === base) return;
+    if (editedBase === "." || editedBase === ".." || /[\x00-\x1f\x7f\\/]/.test(editedBase) || editedBase.length + suffix.length > 255) {
+      setError("Введите допустимое имя файла без косых черт и управляющих символов.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await onRename({ ...file, name: editedBase + suffix });
+      onClose();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Не удалось переименовать файл.");
+      setSaving(false);
+    }
+  }
+
+  return createPortal(
+    <dialog ref={dialog} aria-labelledby={titleId}
+      className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg)] p-5 text-[var(--color-fg)] shadow-xl backdrop:bg-black/50"
+      onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!saving) onClose(); }}>
+      <form className="flex flex-col gap-4" onSubmit={submit}>
+        <h2 id={titleId} className="text-base font-semibold">Переименовать файл</h2>
+        <div>
+          <Label htmlFor={inputId}>Имя файла</Label>
+          <div className="flex items-center gap-2">
+            <Input ref={input} id={inputId} value={name} onChange={(event) => { setName(event.target.value); setError(""); }}
+              required maxLength={255 - suffix.length} disabled={saving} className="min-w-0"
+              aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} />
+            {suffix ? <span className="max-w-[40%] break-all text-sm text-[var(--color-muted)]">{suffix}</span> : null}
+          </div>
+          {error ? <p id={errorId} role="alert" className="mt-2 text-sm text-red-500">{error}</p> : null}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>Отмена</Button>
+          <Button type="submit" disabled={saving || !editedBase || editedBase === base}>{saving ? "Сохраняем…" : "Переименовать"}</Button>
+        </div>
+      </form>
+    </dialog>, document.body,
+  );
+}
+
+export function AttachmentUploader({ value, savedValue = [], componentId, onPersisted, persistRename, onChange, onUploadingChange, label = "Файлы компонента" }: {
   value: Attachment[];
   savedValue?: Attachment[];
   componentId?: string;
   onPersisted?: (item: ComponentDTO) => void;
+  persistRename?: (file: Attachment) => Promise<void>;
   onChange: (files: Attachment[]) => void;
   onUploadingChange: (uploading: boolean) => void;
   label?: string;
@@ -39,8 +107,36 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [previewModelId, setPreviewModelId] = useState<string>();
+  const [renaming, setRenaming] = useState<Attachment>();
   const busy = useRef(false);
   const [undo, setUndo] = useState<{ file: Attachment; index: number; persisted: boolean }[]>([]);
+
+  async function rename(file: Attachment) {
+    if (busy.current) throw new Error("Дождитесь сохранения файлов.");
+    setError("");
+    const renamed = value.map((entry) => entry.id === file.id ? { ...entry, name: file.name } : entry);
+    if ((!componentId && !persistRename) || !savedValue.some((entry) => entry.id === file.id)) {
+      onChange(renamed);
+      return;
+    }
+    busy.current = true;
+    setUploading(true);
+    onUploadingChange(true);
+    try {
+      if (componentId) {
+        const { item } = await changeAttachment(componentId, file, "rename");
+        onChange(mergeAttachmentDraft(value, savedValue, item.data.attachments ?? []));
+        onPersisted?.(item);
+      } else if (persistRename) {
+        await persistRename(file);
+        onChange(renamed);
+      }
+    } finally {
+      busy.current = false;
+      setUploading(false);
+      onUploadingChange(false);
+    }
+  }
 
   async function reorder(next: Attachment[]) {
     if (busy.current) return;
@@ -180,7 +276,7 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
               : <button type="button" onClick={() => setPreviewModelId(file.id)} {...props}>{children}</button>;
           };
           return (
-            <div className="flex items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-2">
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-2 max-[420px]:grid-cols-[auto_minmax(0,1fr)]">
               {handle}
               <div className="min-w-0 flex-1 text-sm">
                 {canPreview
@@ -188,7 +284,7 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
                   : <a href={attachmentUrl(file)} title={`Скачать ${file.name}`} className={filenameClass}>{file.name}</a>}{" "}
                 <span className="ml-1 text-xs text-[var(--color-muted)]">{formatAttachmentSize(file.size)}</span>
               </div>
-              <div className="flex shrink-0 items-center gap-0.5">
+              <div className="flex items-center gap-0.5 max-[420px]:col-start-2 max-[420px]:justify-self-end">
                 {canPreview ? previewControl(
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px]">
                     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
@@ -197,6 +293,12 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
                   `Открыть предпросмотр: ${file.name}`,
                 ) : null}
                 <AttachmentDownload file={file} />
+                <button type="button" className={`${attachmentActionClass} disabled:pointer-events-none disabled:opacity-50`} disabled={uploading}
+                  aria-label={`Переименовать файл ${file.name}`} title="Переименовать файл" onClick={() => setRenaming(file)}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px]">
+                    <path d="m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" />
+                  </svg>
+                </button>
                 <Button type="button" variant="ghost" className="size-10 shrink-0 !p-0 !text-red-500 hover:bg-red-500/10 hover:!text-red-600" disabled={uploading} aria-label={`Удалить файл ${file.name}`} title="Удалить файл" onClick={() => void remove(file)}>
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-[18px]"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg>
                 </Button>
@@ -209,6 +311,7 @@ export function AttachmentUploader({ value, savedValue = [], componentId, onPers
       </div>
     </details>
     {previewModelId ? <WebcadModelViewer files={value} initialFileId={previewModelId} onClose={() => setPreviewModelId(undefined)} /> : null}
+    {renaming ? <RenameAttachmentDialog file={renaming} onRename={rename} onClose={() => setRenaming(undefined)} /> : null}
     {error ? <p role="alert" className="text-sm text-red-500">{error}</p> : null}
     {undo.length ? createPortal(<div className="pointer-events-none fixed inset-x-4 bottom-4 z-[60] flex justify-end pb-[env(safe-area-inset-bottom)]">
       <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-lg">
