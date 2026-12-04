@@ -78,9 +78,9 @@ function RenameAttachmentDialog({ file, onRename, onClose }: {
           <Label htmlFor={inputId}>Имя файла</Label>
           <div className="flex items-center gap-2">
             <Input ref={input} id={inputId} value={name} onChange={(event) => { setName(event.target.value); setError(""); }}
-              required maxLength={255 - suffix.length} disabled={saving} className="min-w-0"
+              required maxLength={255 - suffix.length} disabled={saving} className="min-w-0 flex-1"
               aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} />
-            {suffix ? <span className="max-w-[40%] break-all text-sm text-[var(--color-muted)]">{suffix}</span> : null}
+            {suffix ? <span title={suffix} className="max-w-[40%] shrink-0 truncate text-sm text-[var(--color-muted)]">{suffix}</span> : null}
           </div>
           {error ? <p id={errorId} role="alert" className="mt-2 text-sm text-red-500">{error}</p> : null}
         </div>
