@@ -17,6 +17,7 @@ export type Catalog = Logistics & {
   version: 2;
   items: CatalogItem[];
   projects: NonNullable<Logistics["projects"]>;
+  trashedAttachmentIds?: string[];
 };
 const itemSchema = z.object({
   id: z.string().min(1),
@@ -27,6 +28,7 @@ const itemSchema = z.object({
 const catalogSchema = logisticsSchema.extend({
   version: z.literal(2),
   items: z.array(itemSchema),
+  trashedAttachmentIds: z.array(z.string().uuid()).optional(),
 });
 
 export class CatalogValidationError extends Error {}
@@ -223,6 +225,12 @@ export function mergeLogistics(
 }
 
 export function validateCatalog(catalog: Catalog) {
+  if (catalog.trashedAttachmentIds?.length) {
+    const trashedIds = new Set(catalog.trashedAttachmentIds);
+    const entries = [...catalog.items.map((item) => item.data), ...catalog.projects];
+    if (entries.some((entry) => entry.attachments?.some(({ id }) => trashedIds.has(id))))
+      throw new CatalogValidationError("Файл перемещён в корзину. Обновите карточку или загрузите файл заново.");
+  }
   for (const collection of [
     catalog.items,
     catalog.orders,

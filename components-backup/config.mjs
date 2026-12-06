@@ -53,7 +53,7 @@ export function settings(env = process.env) {
   if (maxFileMB > (base === "https://api.telegram.org" ? 49 : 1900)) throw new Error("Превышен лимит Telegram API");
   return {
     bucket: required("S3_BUCKET"), dataDir: resolve(ROOT, env.BACKUP_DATA_DIR || "./data"),
-    keep: positive("BACKUP_KEEP", 14), time,
+    keep: positive("BACKUP_KEEP", 14), time, attachmentTrash: env.BACKUP_ATTACHMENT_TRASH === "1",
     s3: {
       endpoint: env.S3_ENDPOINT || undefined, region: env.S3_REGION || "us-east-1",
       forcePathStyle: env.S3_FORCE_PATH_STYLE === "true",

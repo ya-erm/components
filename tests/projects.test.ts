@@ -53,3 +53,15 @@ test("project validation rejects invalid photos, excessive content, and duplicat
     /Проект с таким названием уже есть/,
   );
 });
+
+test("catalog updates retain trash claims and reject reattaching a claimed file", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const project = { id: "robot", name: "Робот" };
+  const catalog = parseCatalog({ version: 2, items: [], projects: [project], trashedAttachmentIds: [id] });
+  const updated = mergeLogistics(catalog, logisticsSchema.parse({ projects: [{ ...project, name: "Робот 2" }] }));
+  assert.deepEqual(parseCatalog(updated).trashedAttachmentIds, [id]);
+
+  const attachment = { id, name: "board.pdf", size: 12, contentType: "application/pdf", createdAt: "2026-01-01T00:00:00Z" };
+  const reattached = mergeLogistics(updated, logisticsSchema.parse({ projects: [{ ...project, attachments: [attachment] }] }));
+  assert.throws(() => validateCatalog(reattached), /Файл перемещён в корзину/);
+});

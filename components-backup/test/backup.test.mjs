@@ -5,13 +5,17 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, symlink, utimes } fro
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
+import { CopyObjectCommand, DeleteObjectCommand, GetBucketLifecycleConfigurationCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
 import * as tar from "tar";
-import { createBackup, extractVerified, listObjects, prune, restore, snapshot, verifyDirectory, loadBackup } from "../storage.mjs";
+import { BACKUP_FORMAT_VERSION, createBackup, extractVerified, listObjects, prune, restore, snapshot, verifyDirectory, loadBackup } from "../storage.mjs";
 import { authorized, Telegram, TelegramError } from "../telegram.mjs";
 import { deliverBackup, lock, scheduleDue, runBot, rememberSuccessfulDelivery, scheduledBackupNeeded } from "../service.mjs";
 import { createServer } from "node:http";
 import { settings } from "../config.mjs";
+import { restoreAttachmentFromTrash, sweepAttachmentTrash } from "../trash.mjs";
+
+const etagFor = (body) => `"${createHash("md5").update(body).digest("hex")}"`;
+const conflict = () => Object.assign(new Error("PreconditionFailed"), { $metadata: { httpStatusCode: 412 } });
 
 function memoryS3(initial, pageSize = 1000) {
   const objects = new Map(Object.entries(initial).map(([key, value]) => [key, { body: Buffer.from(value), metadata: { ContentType: key.endsWith(".json") ? "application/json" : "image/png", CacheControl: "max-age=3600", Metadata: { original: "yes" } } }]));
@@ -19,20 +23,42 @@ function memoryS3(initial, pageSize = 1000) {
     this.calls.push(command);
     const input = command.input;
     if (command instanceof ListObjectsV2Command) {
-      const all = [...objects].sort(([a], [b]) => a.localeCompare(b)).map(([Key, o]) => ({ Key, ETag: `"${createHash("md5").update(o.body).digest("hex")}"`, Size: o.body.length, LastModified: new Date("2026-01-01T00:00:00Z") }));
+      const all = [...objects].sort(([a], [b]) => a.localeCompare(b)).map(([Key, o]) => ({ Key, ETag: etagFor(o.body), Size: o.body.length, LastModified: new Date("2026-01-01T00:00:00Z") }));
       const offset = Number(input.ContinuationToken ?? 0);
       return { Contents: all.slice(offset, offset + pageSize), IsTruncated: offset + pageSize < all.length, NextContinuationToken: String(offset + pageSize) };
     }
     if (command instanceof GetObjectCommand) {
       const o = objects.get(input.Key);
-      const etag = `"${createHash("md5").update(o.body).digest("hex")}"`;
-      assert.equal(input.IfMatch, etag);
-      return { Body: Readable.from(o.body), ETag: etag, ...o.metadata };
+      const etag = etagFor(o.body);
+      if (input.IfMatch && input.IfMatch !== etag) throw conflict();
+      const body = Readable.from(o.body);
+      body.transformToString = async () => o.body.toString();
+      return { Body: body, ETag: etag, ...o.metadata };
     }
     if (command instanceof PutObjectCommand) {
+      if (input.IfMatch && input.IfMatch !== etagFor(objects.get(input.Key).body)) throw conflict();
       const chunks = [];
-      for await (const chunk of input.Body) chunks.push(chunk);
-      objects.set(input.Key, { body: Buffer.concat(chunks), metadata: Object.fromEntries(["ContentType", "CacheControl", "Metadata"].map((k) => [k, input[k]])) });
+      for await (const chunk of input.Body) chunks.push(Buffer.from(typeof chunk === "number" ? [chunk] : chunk));
+      const metadata = Object.fromEntries(["ContentType", "CacheControl", "Metadata"].map((k) => [k, input[k]]));
+      objects.set(input.Key, { body: Buffer.concat(chunks), metadata });
+      return {};
+    }
+    if (command instanceof GetBucketLifecycleConfigurationCommand) {
+      return { Rules: [{ ID: "components-attachment-trash", Status: "Enabled", Filter: { Prefix: "trash/" }, Expiration: { Days: 7 } }] };
+    }
+    if (command instanceof CopyObjectCommand) {
+      const source = objects.get(decodeURIComponent(input.CopySource.split("/").slice(1).join("/")));
+      assert.equal(input.CopySourceIfMatch, etagFor(source.body));
+      objects.set(input.Key, { ...source });
+      return { CopyObjectResult: { ETag: etagFor(source.body) } };
+    }
+    if (command instanceof HeadObjectCommand) {
+      const { body } = objects.get(input.Key);
+      return { ETag: etagFor(body), ContentLength: body.length };
+    }
+    if (command instanceof DeleteObjectCommand) {
+      assert.equal(input.IfMatch, etagFor(objects.get(input.Key).body));
+      objects.delete(input.Key);
       return {};
     }
     throw new Error("Unexpected command");
@@ -46,13 +72,14 @@ async function temporary(t) {
 }
 
 function albumMessages() {
-  return ["data-file", "photo-file"].map((file_id, index) => ({ message_id: index + 1, media_group_id: "test-group", document: { file_id } }));
+  return ["data-file", "photo-file", "attachment-file"].map((file_id, index) => ({ message_id: index + 1, media_group_id: "test-group", document: { file_id } }));
 }
 
-test("оба архива восстанавливают все байты, ключи и метаданные, включая опасные имена S3", async (t) => {
+test("три архива восстанавливают данные, фотографии и вложения, оставляя корзину вне бэкапа", async (t) => {
   const dataDir = await temporary(t);
   const initial = { "users/index.json": "{\"users\":1}", "users/u/catalog.json": "{\"a\":2}", "public/images/u/фото.png": Buffer.from([0, 1, 128, 255]), "../escape": "private", "folder/": "" };
-  const source = memoryS3(initial, 2);
+  initial["users/u/files/active"] = "active";
+  const source = memoryS3({ ...initial, "trash/users/u/files/deleted": "deleted" }, 2);
   const backup = await createBackup(source, { bucket: "source", dataDir });
   const target = memoryS3({});
   for (const archive of backup.archives) {
@@ -61,12 +88,56 @@ test("оба архива восстанавливают все байты, кл
     assert.equal(checked.manifest.photosFingerprint, backup.photosFingerprint);
     await restore(target, checked.directory, "target");
   }
-  assert.equal(target.objects.size, source.objects.size);
+  assert.equal(backup.archives.length, 3);
+  assert.equal(target.objects.size, Object.keys(initial).length);
   for (const [key, value] of source.objects) {
+    if (key.startsWith("trash/")) continue;
     assert.deepEqual(target.objects.get(key), value);
   }
   assert.equal(source.calls.filter((c) => c instanceof PutObjectCommand).length, 0);
   assert.ok(source.calls.filter((c) => c instanceof ListObjectsV2Command).length > 2);
+});
+
+test("переносит только вложения без ссылок, проверяет копию и позволяет восстановить файл", async () => {
+  const owner = "u";
+  const catalogKey = `users/${owner}/catalog.json`;
+  const ids = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"];
+  const keys = ids.map((id) => `users/${owner}/files/${id}`);
+  const s3 = memoryS3({
+    [catalogKey]: JSON.stringify({ version: 2, items: [{ data: { attachments: [{ id: ids[1] }] } }], projects: [{ attachments: [{ id: ids[2] }] }] }),
+    [keys[0]]: "orphan",
+    [keys[1]]: "component attachment",
+    [keys[2]]: "project attachment",
+  });
+  const expected = [{ key: keys[0], size: 6 }];
+  assert.deepEqual((await sweepAttachmentTrash(s3, "bucket")).files, expected);
+  assert.ok(s3.objects.has(keys[0]));
+  assert.deepEqual((await sweepAttachmentTrash(s3, "bucket", { apply: true })).files, expected);
+  assert.equal(s3.objects.has(keys[0]), false);
+  assert.ok(s3.objects.has(keys[1]) && s3.objects.has(keys[2]));
+  assert.equal(s3.objects.get(`trash/${keys[0]}`).body.toString(), "orphan");
+  assert.deepEqual(JSON.parse(s3.objects.get(catalogKey).body).trashedAttachmentIds, [ids[0]]);
+  assert.deepEqual((await sweepAttachmentTrash(s3, "bucket", { apply: true })).files, []);
+  await restoreAttachmentFromTrash(s3, "bucket", keys[0]);
+  assert.equal(s3.objects.get(keys[0]).body.toString(), "orphan");
+  assert.deepEqual(JSON.parse(s3.objects.get(catalogKey).body).trashedAttachmentIds, []);
+});
+
+test("сохранение ссылки одновременно с переносом оставляет исходный файл", async () => {
+  const catalogKey = "users/u/catalog.json";
+  const id = "00000000-0000-4000-8000-000000000001";
+  const key = `users/u/files/${id}`;
+  const s3 = memoryS3({ [catalogKey]: JSON.stringify({ version: 2, items: [] }), [key]: "orphan" });
+  const send = s3.send.bind(s3);
+  s3.send = async (command) => {
+    if (command instanceof PutObjectCommand && command.input.Key === catalogKey) {
+      s3.objects.get(catalogKey).body = Buffer.from(JSON.stringify({ version: 2, items: [{ data: { attachments: [{ id }] } }] }));
+    }
+    return send(command);
+  };
+  assert.deepEqual(await sweepAttachmentTrash(s3, "bucket", { apply: true }), { files: [], skippedCatalogs: [catalogKey] });
+  assert.ok(s3.objects.has(key));
+  assert.equal(s3.objects.has(`trash/${key}`), false);
 });
 
 test("повторный список замечает изменение бакета и не оставляет готового архива", async (t) => {
@@ -145,7 +216,7 @@ test("архив фото переиспользуется только для �
   const s3 = memoryS3({ "users/index.json": "{}", "public/images/a": "image" });
   const config = { dataDir, bucket: "bucket", keep: 14, telegram: { token: "fake-token", base: "http://127.0.0.1:8081", chatId: "123", adminId: "123" } };
   const calls = [];
-  const telegram = { async documents(_archives, _caption, photoFileId) { calls.push(photoFileId); return albumMessages(); } };
+  const telegram = { async documents(_archives, _caption, fileIds) { calls.push(fileIds.photos); return albumMessages(); } };
   await deliverBackup(await createBackup(s3, config), config, telegram);
   s3.objects.get("users/index.json").body = Buffer.from("{\"new\":true}");
   await deliverBackup(await createBackup(s3, config), config, telegram);
@@ -175,7 +246,7 @@ test("без изменений отправка нужна через семь 
     { key: "users/index.json", etag: "data-v1", size: 10, modified: "2026-01-01" },
     { key: "public/images/a", etag: "photo-v1", size: 20, modified: "2026-01-01" },
   ];
-  await rememberSuccessfulDelivery({ manifest: { objects } }, config, "2026-10-01T02:00:00Z");
+  await rememberSuccessfulDelivery({ manifest: { objects, version: BACKUP_FORMAT_VERSION } }, config, "2026-10-01T02:00:00Z");
   const last = JSON.parse(await readFile(join(dataDir, "last-success.json")));
   const beforeWeek = new Date("2026-10-08T01:59:59Z");
   assert.equal(scheduledBackupNeeded(objects, last, config, beforeWeek), false);
@@ -198,9 +269,9 @@ test("истёкший file_id повторно загружает полный 
   const s3 = memoryS3({ a: "data", "public/images/a": "photo" });
   await deliverBackup(await createBackup(s3, config), config, { async documents() { return albumMessages(); } });
   const calls = [];
-  await deliverBackup(await createBackup(s3, config), config, { async documents(_archives, _caption, fileId) {
-    calls.push(fileId);
-    if (fileId) throw new TelegramError(400);
+  await deliverBackup(await createBackup(s3, config), config, { async documents(_archives, _caption, fileIds) {
+    calls.push(fileIds?.photos);
+    if (fileIds?.photos) throw new TelegramError(400);
     return albumMessages();
   } });
   assert.deepEqual(calls, ["photo-file", undefined]);
@@ -278,13 +349,15 @@ test("настройки не отправляют секрет по незаш�
   assert.throws(() => settings({ ...env, TELEGRAM_API_BASE: "https://api.telegram.org", TELEGRAM_MAX_FILE_MB: "1900" }), /лимит/);
 });
 
-test("два архива отправляются одним mediaGroup, повторные фото передаются как file_id", async (t) => {
+test("три архива отправляются одним mediaGroup, повторные фото и вложения передаются как file_id", async (t) => {
   const dir = await temporary(t);
-  const archives = ["data", "photos"].map((group) => ({ group, path: join(dir, `${group}.tar.gz`) }));
+  const archives = ["data", "photos", "attachments"].map((group) => ({ group, path: join(dir, `${group}.tar.gz`) }));
   const data = Buffer.from("unique-data-bytes");
   const photos = Buffer.from("unique-photos-bytes");
+  const attachments = Buffer.from("unique-attachments-bytes");
   await writeFile(archives[0].path, data);
   await writeFile(archives[1].path, photos);
+  await writeFile(archives[2].path, attachments);
   const requests = [];
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -299,7 +372,7 @@ test("два архива отправляются одним mediaGroup, пов
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const client = new Telegram({ base: `http://127.0.0.1:${server.address().port}`, token: "test", chatId: "123", maxFileBytes: 100 });
   await client.documents(archives, "Общая подпись");
-  await client.documents(archives, "Общая подпись", "cached-photo-file", { silent: true });
+  await client.documents(archives, "Общая подпись", { photos: "cached-photo-file", attachments: "cached-attachment-file" }, { silent: true });
   assert.equal(requests.length, 2);
   for (const request of requests) {
     assert.equal(request.path, "/bottest/sendMediaGroup");
@@ -309,8 +382,11 @@ test("два архива отправляются одним mediaGroup, пов
   }
   assert.ok(requests[0].body.includes(photos));
   assert.ok(requests[0].body.includes(Buffer.from('"media":"attach://photos"')));
+  assert.ok(requests[0].body.includes(attachments));
   assert.equal(requests[1].body.includes(photos), false);
+  assert.equal(requests[1].body.includes(attachments), false);
   assert.ok(requests[1].body.includes(Buffer.from('"media":"cached-photo-file"')));
+  assert.ok(requests[1].body.includes(Buffer.from('"media":"cached-attachment-file"')));
   assert.ok(requests[0].body.includes(Buffer.from('name="disable_notification"\r\n\r\nfalse')));
   assert.ok(requests[1].body.includes(Buffer.from('name="disable_notification"\r\n\r\ntrue')));
 });
@@ -332,7 +408,7 @@ test("bot обрабатывает /backup, игнорирует посторо�
           { update_id: 2, message: { chat: { id: 123, type: "private" }, from: { id: 123 }, text: "/backup@TestBot" } },
         ];
         // Позволяем фоновой задаче работать, затем штатно останавливаем poller.
-        while (sent.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+        while (sent.length < 3) await new Promise((resolve) => setTimeout(resolve, 5));
         controller.abort();
         throw new Error("aborted");
       }
@@ -341,7 +417,7 @@ test("bot обрабатывает /backup, игнорирует посторо�
     async message() { throw new Error("Не должно быть сообщений при успехе"); },
   };
   await runBot(memoryS3({ "users/index.json": "{}", "public/images/a": "png" }), config, telegram, controller.signal, () => {});
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
   assert.equal(JSON.parse(await readFile(join(dataDir, "bot-state.json"))).offset, 3);
 });
 

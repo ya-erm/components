@@ -4,9 +4,10 @@ import { mkdir, rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { initEnv, settings } from "./config.mjs";
-import { createBackup, extractVerified, restore, loadBackup } from "./storage.mjs";
+import { createBackup, extractVerified, restore, loadBackup, verifyArchiveSet } from "./storage.mjs";
 import { Telegram, assertRecipient } from "./telegram.mjs";
 import { deliverBackup, lock, runBot } from "./service.mjs";
+import { configureTrashLifecycle, restoreAttachmentFromTrash, sweepAttachmentTrash } from "./trash.mjs";
 
 process.umask(0o077);
 const [command, ...args] = process.argv.slice(2);
@@ -19,7 +20,7 @@ try {
     console.log("components-backup/.env создан (0600), секреты не выводятся");
   } else if (["verify", "restore"].includes(command)) {
     if (!args[0]) throw new Error("Укажите путь к .tar.gz");
-    if (command === "verify" && (args.length > 2 || args.some((v) => v.startsWith("--")))) throw new Error("verify принимает один архив или пару data.tar.gz photos.tar.gz");
+    if (command === "verify" && (args.length > 3 || args.some((v) => v.startsWith("--")))) throw new Error("verify принимает один архив или полный комплект data.tar.gz photos.tar.gz attachments.tar.gz (для старого формата — два архива)");
     const temporaryRoot = await mkdtemp(join(tmpdir(), "components-restore-"));
     try {
       const checked = [];
@@ -28,11 +29,9 @@ try {
         checked.push(item);
         console.log(`Проверено: ${item.manifest.objects.length} объектов, группа ${item.manifest.group ?? "all"}`);
       }
-      if (checked.length === 2) {
-        const [a, b] = checked.map((c) => c.manifest);
-        if (new Set([a.group, b.group]).size !== 2 || ![a.group, b.group].every((v) => ["data", "photos"].includes(v)) ||
-            a.bucket !== b.bucket || a.photosFingerprint !== b.photosFingerprint) throw new Error("Архивы не образуют один комплект данных и фотографий");
-        console.log("Архивы совместимы: набор фотографий совпадает");
+      if (checked.length > 1) {
+        verifyArchiveSet(checked.map((c) => c.manifest));
+        console.log("Архивы совместимы: комплект полный, содержимое совпадает");
       }
       const { directory, manifest } = checked[0];
       if (command === "restore") {
@@ -45,6 +44,31 @@ try {
         console.log(`Восстановлено: ${await restore(s3, directory, target)} объектов`);
       }
     } finally { await rm(temporaryRoot, { recursive: true, force: true }); }
+  } else if (["trash", "trash-restore", "trash-lifecycle"].includes(command)) {
+    const config = settings();
+    s3 = new S3Client(config.s3);
+    if (command === "trash-lifecycle") {
+      if (args.some((arg) => arg !== "--apply")) throw new Error("trash-lifecycle [--apply]");
+      console.log(await configureTrashLifecycle(s3, config.bucket, { apply: args.includes("--apply") })
+        ? "В бакете настроено хранение trash/ 7 дней" : "В бакете отсутствует правило для trash/");
+    } else if (command === "trash-restore") {
+      if (args.length !== 1) throw new Error("trash-restore users/<owner>/files/<id>");
+      unlock = await lock(config.dataDir);
+      await restoreAttachmentFromTrash(s3, config.bucket, args[0]);
+      console.log("Файл восстановлен под исходным ключом");
+    } else {
+      const owner = args.find((arg) => arg.startsWith("--owner="))?.slice(8);
+      const cutoff = args.find((arg) => arg.startsWith("--before="))?.slice(9);
+      const apply = args.includes("--apply");
+      if (args.some((arg) => arg !== "--apply" && !arg.startsWith("--owner=") && !arg.startsWith("--before=")) ||
+          (cutoff !== undefined && (!Number.isFinite(Date.parse(cutoff)) || Date.parse(cutoff) > Date.now() - 60 * 60 * 1000)) ||
+          (owner !== undefined && !/^[a-z0-9-]+$/i.test(owner)))
+        throw new Error("trash [--apply] [--owner=ID] [--before=ISO_DATE] (только файлы старше часа)");
+      if (apply) unlock = await lock(config.dataDir);
+      const result = await sweepAttachmentTrash(s3, config.bucket, { apply, owner, before: cutoff === undefined ? undefined : Date.parse(cutoff) });
+      console.log(JSON.stringify({ apply, ...result }, null, 2));
+      if (result.skippedCatalogs.length) process.exitCode = 1;
+    }
   } else if (["once", "bot", "send", "discover", "use-local-api"].includes(command)) {
     const config = settings();
     if (process.env.TELEGRAM_API_BASE_OVERRIDE) {
@@ -70,7 +94,7 @@ try {
         const backup = command === "send" ? await loadBackup(resolve(args[0])) : await createBackup(s3, config);
         console.log(`Готово: ${backup.directory}`);
         for (const archive of backup.archives) console.log(`${archive.name}: ${archive.size} байт`);
-        if (command === "send" || args.includes("--send")) { await deliverBackup(backup, config, telegram); console.log("Альбом с обоими архивами отправлен"); }
+        if (command === "send" || args.includes("--send")) { await deliverBackup(backup, config, telegram); console.log(`Альбом отправлен, архивов: ${backup.archives.length}`); }
       } else {
         const controller = new AbortController();
         for (const name of ["SIGINT", "SIGTERM"]) process.once(name, () => controller.abort());
@@ -78,7 +102,7 @@ try {
       }
     }
   } else {
-    console.log("Команды: init-env CHAT_ID | discover | once [--send] | send BACKUP_DIRECTORY | bot | use-local-api | verify ARCHIVE [PHOTOS_ARCHIVE] | restore ARCHIVE --target-bucket NAME --write [--allow-original]");
+    console.log("Команды: init-env | discover | once | send | bot | use-local-api | verify | restore | trash | trash-restore | trash-lifecycle");
     if (command) process.exitCode = 1;
   }
 } catch (error) {
