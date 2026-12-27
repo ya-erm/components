@@ -2,7 +2,8 @@ export const PHOTO_PREFIX = "public/images/";
 export const PREVIEW_SIZE = 288;
 
 export function previewKey(key: string) {
-  if (!/^public\/images\/[\w-]+\/[\w-]+\.(?:jpe?g|png|webp|gif|avif)$/i.test(key)) return null;
+  // Старые фотографии после конвертации в WebP лежат во вложенном каталоге.
+  if (!/^public\/images\/[\w-]+\/(?:[\w-]+\/)*[\w-]+\.(?:jpe?g|png|webp|gif|avif)$/i.test(key)) return null;
   return `${key}.${PREVIEW_SIZE}.webp`;
 }
 

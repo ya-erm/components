@@ -17,8 +17,11 @@ async function main() {
     }
   }
   const originals = [...objects.keys()].filter(key => previewKey(key));
+  const unrecognized = [...objects.keys()].filter(key =>
+    !previewKey(key) && !key.endsWith(".288.webp") && !key.endsWith("/")
+  ).length;
   const missing = originals.filter(key => !objects.has(previewKey(key)!));
-  const stats = { apply, originals: originals.length, missing: missing.length,
+  const stats = { apply, originals: originals.length, unrecognized, missing: missing.length,
     processed: 0, failed: 0, originalBytes: 0, previewBytes: 0 };
   for (const Key of apply ? missing : missing.slice(0, sample)) {
     try {
@@ -37,7 +40,7 @@ async function main() {
     }
   }
   console.log(stats);
-  if (stats.failed) process.exitCode = 1;
+  if (stats.failed || unrecognized) process.exitCode = 1;
 }
 
 main().catch(error => {

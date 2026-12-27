@@ -11,6 +11,10 @@ test("only stored originals have a deterministic preview URL", () => {
   const src = storage + "/" + key;
   assert.equal(previewUrl(src, storage + "/"), src + ".288.webp");
   assert.equal(previewKey(key + ".288.webp"), null);
+  const nested = "public/images/owner-1/_webp-q95/" + "a".repeat(64) + ".webp";
+  assert.equal(previewUrl(storage + "/" + nested, storage), storage + "/" + nested + ".288.webp");
+  assert.equal(previewKey(nested + ".288.webp"), null);
+  assert.equal(previewKey("public/images/owner-1/../photo.webp"), null);
   for (const url of [src + "?signed=1", src + ".288.webp", "https://cdn.example.org/" + key,
     storage + "/users/a/photo.jpg", storage + ".other/" + key]) {
     assert.equal(previewUrl(url, storage), url);
