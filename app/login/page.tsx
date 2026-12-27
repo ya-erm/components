@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { signIn } from "next-auth/react";
+import { getProviders, signIn } from "next-auth/react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Spinner } from "@/components/ui/states";
@@ -15,6 +15,23 @@ export default function LoginPage() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [pocketId, setPocketId] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const failed = new URLSearchParams(location.search).has("error");
+    const silent = document.cookie.split("; ").includes("pocket-silent=1");
+    document.cookie = "pocket-silent=; Path=/; Max-Age=0";
+    if (failed && !silent) setError("Не удалось войти. Попробуйте ещё раз или войдите по паролю.");
+    void getProviders().then((providers) => {
+      if (!active || !providers?.["pocket-id"]) return;
+      setPocketId(true);
+      if (failed || silent || document.cookie.split("; ").includes("pocket-signed-out=1")) return;
+      document.cookie = "pocket-silent=1; Path=/; Max-Age=120; SameSite=Lax";
+      void signIn("pocket-id", { redirectTo: "/components" }, { prompt: "none" });
+    });
+    return () => { active = false; };
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -94,6 +111,22 @@ export default function LoginPage() {
           {loading ? <Spinner /> : "Войти"}
         </Button>
       </form>
+
+      {pocketId && (
+        <Button
+          type="button"
+          variant="secondary"
+          className="mt-3 w-full"
+          disabled={loading}
+          onClick={() => {
+            document.cookie = "pocket-signed-out=; Path=/; Max-Age=0";
+            document.cookie = "pocket-silent=; Path=/; Max-Age=0";
+            void signIn("pocket-id", { redirectTo: "/components" });
+          }}
+        >
+          Войти через id.ya-erm.ru
+        </Button>
+      )}
 
       <p className="mt-6 text-center text-sm text-[var(--color-muted)]">
         Нет аккаунта?{" "}

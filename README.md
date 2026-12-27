@@ -7,7 +7,13 @@
 - **Next.js 15** (App Router), React 19, TypeScript
 - **Tailwind CSS v4**
 - **S3-совместимое** хранилище (AWS S3 / Yandex Cloud / MinIO) — для фото **и** пользовательских данных
-- **Auth.js v5 (NextAuth)** — вход по логину/паролю (Credentials + JWT)
+- **Auth.js v5 (NextAuth)** — вход по паролю и через Pocket ID (OIDC + JWT)
+
+## Вход через Pocket ID
+
+На [странице входа](https://ya-components.vercel.app/login) приложение проверяет активную сессию [Pocket ID](https://id.ya-erm.ru/) через `prompt=none`. После выхода автоматический вход отключён в этом браузере до нажатия «Войти через id.ya-erm.ru» или истечения cookie через год. Вход по паролю доступен независимо от Pocket ID.
+
+В production нужны `POCKET_ID_CLIENT_ID` и `POCKET_ID_CLIENT_SECRET` закрытого клиента с PKCE и единственным адресом возврата `https://ya-components.vercel.app/api/auth/callback/pocket-id`. Задайте `POCKET_ID_OWNER_SUB` и `POCKET_ID_OWNER_CATALOG` для привязки подтверждённого владельца к существующему UUID. Остальные пользователи получают отдельные каталоги по issuer и sub. Совпадение логина не связывает аккаунты. При изменении привязки учитывайте уже выданные сессии.
 
 ## Модель данных
 

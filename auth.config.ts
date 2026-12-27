@@ -14,6 +14,7 @@ const API_PATHS = ["/api/components", "/api/projects", "/api/logistics", "/api/u
 export const authConfig = {
   pages: {
     signIn: "/login",
+    error: "/login",
   },
   session: { strategy: "jwt" },
   trustHost: true,
