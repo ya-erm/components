@@ -48,11 +48,8 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto mt-8 max-w-sm px-4">
-      <h1 className="mb-1 text-2xl font-bold">Регистрация</h1>
-      <p className="mb-6 text-sm text-[var(--color-muted)]">
-        Создайте аккаунт — у вас будет свой каталог компонентов.
-      </p>
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-8">
+      <h1 className="mb-5 text-2xl font-bold">Регистрация</h1>
 
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
         <Field label="Логин" htmlFor="login" hint="Минимум 3 символа: латиница, цифры, . _ - @">
@@ -89,6 +86,6 @@ export default function RegisterPage() {
           Войти
         </Link>
       </p>
-    </div>
+    </main>
   );
 }
