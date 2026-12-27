@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { PhotoPreview } from "@/components/PhotoPreview";
 import Markdown from "react-markdown";
 import type { Project } from "@/lib/schema";
 
@@ -8,11 +8,9 @@ export function ProjectCard({ project }: { project: Project }) {
     <div className="flex min-w-0 items-start gap-3">
       {project.images?.[0] ? (
         <div className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-[var(--color-surface-2)]">
-          <Image
+          <PhotoPreview
             src={project.images[0]}
             alt=""
-            fill
-            sizes="80px"
             className="object-cover"
           />
         </div>

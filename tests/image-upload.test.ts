@@ -23,7 +23,13 @@ test("photo uploads store WebP with quality 95 for every supported format", asyn
       create: { width: 32, height: 24, channels: 4, background: "#527da780" },
     }).toFormat(format).toBuffer();
     const url = await uploadImage(source, `image/${format}`, "owner");
-    const saved = writes.at(-1)!;
+    assert.equal(writes.length, 2);
+    const [saved, preview] = writes.splice(0);
+    assert.equal(preview.Key, saved.Key + ".288.webp");
+    assert.equal(preview.ContentType, "image/webp");
+    assert.equal(preview.IfNoneMatch, "*");
+    assert.match(preview.CacheControl!, /immutable/);
+    assert.equal((await sharp(preview.Body as Buffer).metadata()).width, 32);
     assert.match(url, /^https:\/\/storage\.example\.test\/public\/images\/owner\/[\w-]+\.webp$/);
     assert.ok(url.endsWith(saved.Key!));
     assert.equal(saved.ContentType, "image/webp");
@@ -43,7 +49,7 @@ test("photo uploads store WebP with quality 95 for every supported format", asyn
     create: { width: 32, height: 24, channels: 3, background: "red" },
   }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
   await uploadImage(rotated, "image/jpeg", "owner");
-  const oriented = await sharp(writes.at(-1)!.Body as Buffer).metadata();
+  const oriented = await sharp(writes.at(-2)!.Body as Buffer).metadata();
   assert.equal(oriented.width, 24);
   assert.equal(oriented.height, 32);
   assert.equal(oriented.orientation, undefined);
@@ -53,7 +59,7 @@ test("photo uploads store WebP with quality 95 for every supported format", asyn
     raw: { width: 8, height: 16, pageHeight: 8, channels: 3 },
   }).gif({ delay: [100, 200], loop: 0 }).toBuffer();
   await uploadImage(animated, "image/gif", "owner");
-  const animation = await sharp(writes.at(-1)!.Body as Buffer, { animated: true }).metadata();
+  const animation = await sharp(writes.at(-2)!.Body as Buffer, { animated: true }).metadata();
   assert.equal(animation.pages, 2);
   assert.deepEqual(animation.delay, [100, 200]);
   assert.equal(animation.loop, 0);

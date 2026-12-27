@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { PhotoPreview } from "@/components/PhotoPreview";
 import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -445,11 +445,9 @@ export function ProjectComponents({
 function Thumbnail({ item }: { item: ComponentDTO }) {
   return item.data.images[0] ? (
     <div className="relative size-10 shrink-0 overflow-hidden rounded-lg bg-[var(--color-surface-2)]">
-      <Image
+      <PhotoPreview
         src={item.data.images[0]}
         alt=""
-        fill
-        sizes="40px"
         className="object-cover"
       />
     </div>

@@ -31,6 +31,7 @@ function imageRemotePatterns() {
 }
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_PHOTO_STORAGE: process.env.S3_PUBLIC_URL ?? "" },
   images: {
     remotePatterns: imageRemotePatterns(),
   },

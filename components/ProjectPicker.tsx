@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { PhotoPreview } from "@/components/PhotoPreview";
 import { useEffect, useRef, useState } from "react";
 import type { Project } from "@/lib/schema";
 import { ChevronLeftIcon, Input, ProjectsIcon } from "@/components/ui/Field";
@@ -72,7 +72,7 @@ export function ProjectPicker({
       >
         {selected?.images?.[0] ? (
           <span className="relative size-9 shrink-0 overflow-hidden rounded-md">
-            <Image src={selected.images[0]} alt="" fill sizes="36px" className="object-cover" />
+            <PhotoPreview src={selected.images[0]} alt="" className="object-cover" />
           </span>
         ) : (
           <ProjectsIcon className="size-5 shrink-0 text-[var(--color-accent)]" />
@@ -129,7 +129,7 @@ export function ProjectPicker({
                 >
                   {project.images?.[0] ? (
                     <span className="relative size-10 shrink-0 overflow-hidden rounded-lg">
-                      <Image src={project.images[0]} alt="" fill sizes="40px" className="object-cover" />
+                      <PhotoPreview src={project.images[0]} alt="" className="object-cover" />
                     </span>
                   ) : (
                     <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[var(--color-surface-2)]">

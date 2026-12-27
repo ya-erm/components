@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { PhotoPreview } from "@/components/PhotoPreview";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { MAX_FILE_SIZE, MAX_IMAGES } from "@/lib/schema";
 import { Spinner } from "@/components/ui/states";
@@ -485,11 +486,9 @@ export function ImageUploader({
                   className="relative block h-full w-full"
                   aria-label={`Открыть фото ${i + 1}`}
                 >
-                  <Image
+                  <PhotoPreview
                     src={url}
                     alt=""
-                    fill
-                    sizes="144px"
                     className="object-cover"
                   />
                 </button>
@@ -685,7 +684,7 @@ export function ImageUploader({
                         src={url}
                         alt=""
                         fill
-                        sizes="100vw"
+                        unoptimized
                         className="object-contain"
                         priority={i === viewerIndex}
                       />
@@ -739,7 +738,7 @@ export function ImageUploader({
                       i === viewerIndex ? "border-white opacity-100" : "border-white/20 opacity-55"
                     }`}
                   >
-                    <Image src={url} alt="" fill sizes="64px" className="object-cover" />
+                    <PhotoPreview src={url} alt="" className="object-cover" />
                   </button>
                 ))}
               </div>

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { PhotoPreview } from "@/components/PhotoPreview";
 import type { ComponentData } from "@/lib/schema";
 import { InventorySummary } from "@/components/InventorySummary";
 import { AttachmentSectionHeader, attachmentSectionClass } from "@/components/AttachmentSectionHeader";
@@ -36,7 +36,7 @@ export function CachedComponentPreview({ data }: { data: ComponentData }) {
           <ul className="flex h-full min-w-0 gap-2 pb-1">
             {data.images.map((src, index) => (
               <li key={`${src}-${index}`} className="relative aspect-square h-full shrink-0 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-2)]">
-                <Image src={src} alt="" fill sizes="144px" className="object-cover" />
+                <PhotoPreview src={src} alt="" className="object-cover" />
               </li>
             ))}
             <li className="aspect-square h-full shrink-0">

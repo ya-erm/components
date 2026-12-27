@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { PhotoPreview } from "@/components/PhotoPreview";
 import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import {
   useCallback,
@@ -885,11 +885,9 @@ function TableListRow({
         ) : null}
         <div className="relative size-11 shrink-0 overflow-hidden rounded-lg bg-[var(--color-surface-2)]">
           {img ? (
-            <Image
+            <PhotoPreview
               src={img}
               alt={item.data.name}
-              fill
-              sizes="44px"
               className="object-cover"
             />
           ) : (

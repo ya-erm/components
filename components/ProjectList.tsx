@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { PhotoPreview } from "@/components/PhotoPreview";
 import Link from "next/link";
 import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import { useEffect, useRef, useState } from "react";
@@ -200,7 +200,7 @@ export function ProjectList({ initial }: { initial: ProjectListEntry[] }) {
                   >
                     {component.image ? (
                       <span className="relative size-9 shrink-0 overflow-hidden rounded-md bg-[var(--color-surface-2)]">
-                        <Image src={component.image} alt="" fill sizes="36px" className="object-cover" />
+                        <PhotoPreview src={component.image} alt="" className="object-cover" />
                       </span>
                     ) : (
                       <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[var(--color-surface-2)] font-medium text-[var(--color-muted)]">

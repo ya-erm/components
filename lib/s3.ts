@@ -9,6 +9,8 @@ import {
 import { randomUUID } from "crypto";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import sharp from "sharp";
+import { PHOTO_PREFIX, previewKey } from "./photo-preview";
+import { createPreview } from "./create-preview";
 
 /**
  * S3-совместимое хранилище (AWS S3 / Yandex Cloud / MinIO).
@@ -21,16 +23,12 @@ function env(name: string): string {
   return v;
 }
 
-const BUCKET = process.env.S3_BUCKET ?? "components";
+export const BUCKET = process.env.S3_BUCKET ?? "components";
 const PUBLIC_URL = (process.env.S3_PUBLIC_URL ?? "").replace(/\/$/, "");
-
-// Изображения кладём под публичный префикс. Приватные данные (если появятся) —
-// под другие префиксы (напр. users/), на которые публичная политика не распространяется.
-const PUBLIC_IMAGE_PREFIX = "public/images";
 
 let _client: S3Client | null = null;
 
-function client(): S3Client {
+export function client(): S3Client {
   if (_client) return _client;
   _client = new S3Client({
     region: process.env.S3_REGION || "us-east-1",
@@ -58,6 +56,16 @@ export function isAllowedImageType(type: string): boolean {
   return Object.hasOwn(EXT_BY_TYPE, type);
 }
 
+export async function savePreview(key: string, body: Buffer) {
+  const target = previewKey(key);
+  if (!target) throw new Error("Invalid photo key");
+  await client().send(new PutObjectCommand({
+    Bucket: BUCKET, Key: target, Body: body, ContentType: "image/webp",
+    CacheControl: "public, max-age=31536000, immutable",
+    IfNoneMatch: "*",
+  }));
+}
+
 /** Конвертирует фотографию в WebP (качество 95) и возвращает публичный URL. */
 export async function uploadImage(
   buffer: Buffer,
@@ -71,7 +79,8 @@ export async function uploadImage(
     .rotate()
     .webp({ quality: 95 })
     .toBuffer();
-  const key = `${PUBLIC_IMAGE_PREFIX}/${ownerId}/${randomUUID()}.webp`;
+  const key = `${PHOTO_PREFIX}${ownerId}/${randomUUID()}.webp`;
+  if (!PUBLIC_URL) throw new Error("Не задана переменная окружения S3_PUBLIC_URL");
 
   await client().send(
     new PutObjectCommand({
@@ -82,8 +91,10 @@ export async function uploadImage(
     }),
   );
 
-  if (!PUBLIC_URL) {
-    throw new Error("Не задана переменная окружения S3_PUBLIC_URL");
+  try {
+    await savePreview(key, await createPreview(webp));
+  } catch (error) {
+    console.warn("Не удалось создать миниатюру", (error as Error).name);
   }
   return `${PUBLIC_URL}/${key}`;
 }
@@ -221,12 +232,11 @@ export async function putJsonConditional<T>(
 
 /** Удаляет объект по публичному URL (best-effort, ошибки не критичны). */
 export async function deleteImageByUrl(url: string): Promise<void> {
-  if (!PUBLIC_URL || !url.startsWith(PUBLIC_URL)) return;
+  if (!PUBLIC_URL || !url.startsWith(`${PUBLIC_URL}/${PHOTO_PREFIX}`)) return;
   const key = url.slice(PUBLIC_URL.length + 1);
-  if (!key) return;
-  try {
-    await client().send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
-  } catch {
-    // не блокируем основной поток из-за проблемы удаления файла
-  }
+  const preview = previewKey(key);
+  if (!preview) return;
+  await Promise.allSettled([key, preview].map(Key =>
+    client().send(new DeleteObjectCommand({ Bucket: BUCKET, Key }))
+  ));
 }

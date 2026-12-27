@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { PhotoPreview } from "@/components/PhotoPreview";
 import { ComponentDetailsLink } from "@/components/ComponentTabTitle";
 import type { ComponentDTO } from "@/lib/components-repo";
 import { mainImage } from "@/lib/schema";
@@ -34,15 +34,9 @@ export function ComponentCard({
     <>
       <div className="relative aspect-square w-full bg-[var(--color-surface-2)]">
         {img ? (
-          <Image
+          <PhotoPreview
             src={img}
             alt={item.data.name}
-            fill
-            sizes={
-              compact
-                ? "(max-width: 768px) 33vw, 160px"
-                : "(max-width: 768px) 50vw, 240px"
-            }
             className="object-cover transition group-hover:scale-[1.03]"
           />
         ) : (
