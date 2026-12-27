@@ -22,6 +22,14 @@ test("only stored originals have a deterministic preview URL", () => {
   assert.equal(previewUrl(src, undefined), src);
 });
 
+test("legacy CDN links use S3 previews without exposing query parameters", () => {
+  const src = "https://ae-pic-a1.aliexpress-media.com/kf/example.jpg_220x220.jpg";
+  const url = previewUrl(src, storage);
+  assert.ok(url.startsWith(storage + "/public/images/legacy-ali/"));
+  assert.ok(url.endsWith(".288.webp"));
+  assert.equal(previewUrl(src + "?token=abc", storage), src + "?token=abc");
+});
+
 test("preview respects orientation, aspect ratio and never upscales", async () => {
   for (const [width, height, orientation, expectedW, expectedH] of [
     [800, 400, 1, 288, 144], [800, 400, 6, 144, 288], [42, 51, 1, 42, 51],
