@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { Fingerprint } from "lucide-react";
 import { getProviders, signIn } from "next-auth/react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
@@ -52,11 +53,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto mt-8 max-w-sm px-4">
-      <h1 className="mb-1 text-2xl font-bold">Вход</h1>
-      <p className="mb-6 text-sm text-[var(--color-muted)]">
-        Войдите, чтобы управлять компонентами.
-      </p>
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-8">
+      <h1 className="mb-5 text-2xl font-bold">Вход</h1>
 
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
         <Field label="Логин" htmlFor="login">
@@ -124,6 +122,7 @@ export default function LoginPage() {
             void signIn("pocket-id", { redirectTo: "/components" });
           }}
         >
+          <Fingerprint aria-hidden="true" className="size-[18px] shrink-0" />
           Войти через id.ya-erm.ru
         </Button>
       )}
@@ -134,6 +133,6 @@ export default function LoginPage() {
           Зарегистрироваться
         </Link>
       </p>
-    </div>
+    </main>
   );
 }
